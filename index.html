@@ -3,88 +3,41 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده و استخراج ۵۰۰ کندل</title>
+    <title>چارت بدون فیلتر طلا و ارزها</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
         body {
-            margin: 0;
-            padding: 0;
-            background-color: #131722;
-            color: #d1d4dc;
+            margin: 0; padding: 0;
+            background-color: #131722; color: #d1d4dc;
             font-family: 'Segoe UI', Tahoma, sans-serif;
-            display: flex;
-            flex-direction: column;
-            height: 100vh;
-            overflow: hidden;
+            display: flex; flex-direction: column; height: 100vh; overflow: hidden;
         }
-        /* نوار ابزار بالا */
         .toolbar {
-            background-color: #1e222d;
-            padding: 10px 15px;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
+            background-color: #1e222d; padding: 10px 15px;
+            display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
             border-bottom: 1px solid #2a2e39;
         }
         select, input, button {
-            background-color: #2a2e39;
-            color: white;
-            border: 1px solid #363c4e;
-            padding: 6px 12px;
-            border-radius: 4px;
-            font-family: inherit;
-            font-size: 13px;
+            background-color: #2a2e39; color: white; border: 1px solid #363c4e;
+            padding: 6px 12px; border-radius: 4px; font-family: inherit; font-size: 13px;
         }
-        button {
-            cursor: pointer;
-            transition: 0.2s;
-        }
+        button { cursor: pointer; }
         .btn-fetch { background-color: #2962ff; }
-        .btn-fetch:hover { background-color: #1e4bd8; }
         .btn-copy { background-color: #26a69a; font-weight: bold; }
-        .btn-copy:hover { background-color: #2bbbad; }
-
-        /* بخش اصلی: تقسیم به چارت و کادر دیتا */
-        .main-container {
-            display: flex;
-            flex: 1;
-            height: calc(100vh - 55px);
-        }
-        #chart-container {
-            flex: 2;
-            height: 100%;
-            border-left: 1px solid #2a2e39;
-        }
+        .main-container { display: flex; flex: 1; height: calc(100vh - 55px); }
+        #chart-container { flex: 2; height: 100%; border-left: 1px solid #2a2e39; }
         .data-container {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            background-color: #181b24;
-            padding: 10px;
-            min-width: 320px;
+            flex: 1; display: flex; flex-direction: column;
+            background-color: #181b24; padding: 10px; min-width: 330px;
         }
-        .data-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 8px;
-        }
+        .data-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
         textarea {
-            flex: 1;
-            background-color: #0f1117;
-            color: #00e676;
-            border: 1px solid #2a2e39;
-            border-radius: 4px;
-            padding: 10px;
-            font-family: 'Courier New', Courier, monospace;
-            font-size: 11px;
-            resize: none;
-            direction: ltr;
-            white-space: pre;
+            flex: 1; background-color: #0f1117; color: #00e676; border: 1px solid #2a2e39;
+            border-radius: 4px; padding: 10px; font-family: monospace; font-size: 11px;
+            resize: none; direction: ltr; white-space: pre;
         }
-        #status { font-size: 12px; margin-right: auto; }
+        #status { font-size: 12px; margin-right: auto; font-weight: bold; }
     </style>
 </head>
 <body>
@@ -92,10 +45,10 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="updateSymbolInput()">
-            <option value="PAXGUSDT">طلا جهانی (XAU / USD)</option>
+            <option value="PAXGUSDT">طلای جهانی (XAU / USD)</option>
             <option value="BTCUSDT">بیت‌کوین (BTC / USDT)</option>
             <option value="ETHUSDT">اتریوم (ETH / USDT)</option>
-            <option value="EURUSDT">یورو به تتر (EUR / USDT)</option>
+            <option value="SOLUSDT">سولانا (SOL / USDT)</option>
             <option value="custom">-- نماد دلخواه --</option>
         </select>
         <input type="text" id="customSymbol" value="PAXGUSDT" style="text-transform: uppercase; width: 110px;">
@@ -110,36 +63,29 @@
             <option value="1d">1 روزه</option>
         </select>
 
-        <button class="btn-fetch" onclick="loadMarketData()">بروزرسانی چارت</button>
-        <div id="status">در حال بارگذاری...</div>
+        <button class="btn-fetch" onclick="loadMarketData()">دریافت داده‌ها</button>
+        <div id="status">در حال راه‌اندازی...</div>
     </div>
 
     <div class="main-container">
-        <!-- چارت کندل‌استیک -->
         <div id="chart-container"></div>
-
-        <!-- باکس دیتا و دکمه کپی (مشابه سایت مدنظر شما) -->
         <div class="data-container">
             <div class="data-header">
                 <span>📋 دیتای ۵۰۰ کندل اخیر</span>
                 <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی تمام داده‌ها (Copy)</button>
             </div>
-            <textarea id="dataBox" readonly placeholder="داده‌ها اینجا لود می‌شوند..."></textarea>
+            <textarea id="dataBox" readonly placeholder="در حال دریافت ۵۰۰ کندل..."></textarea>
         </div>
     </div>
 
     <script>
         let chart, candleSeries, ws;
 
-        // تنظیمات ساخت چارت
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
             layout: { background: { color: '#131722' }, textColor: '#d1d4dc' },
             grid: { vertLines: { color: '#242732' }, horzLines: { color: '#242732' } },
-            timeScale: { 
-                timeVisible: true, 
-                secondsVisible: false
-            }
+            timeScale: { timeVisible: true, secondsVisible: false }
         });
 
         candleSeries = chart.addCandlestickSeries({
@@ -148,7 +94,6 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // اصلاح و فرمت‌بندی دقیق ساعت و تاریخ به وقت محلی
         function formatReadableTime(timestamp) {
             const d = new Date(timestamp);
             const Y = d.getFullYear();
@@ -160,7 +105,6 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        // انتخاب نماد از منو
         function updateSymbolInput() {
             const selectVal = document.getElementById('symbolSelect').value;
             if (selectVal !== 'custom') {
@@ -169,22 +113,41 @@
             loadMarketData();
         }
 
+        // سرورهای مختلف برای دور زدن فیلتر و خطای کلودفلر
+        const apiServers = [
+            (s, i) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${i}&limit=500`,
+            (s, i) => `https://api1.binance.com/api/v3/klines?symbol=${s}&interval=${i}&limit=500`,
+            (s, i) => `https://api3.binance.com/api/v3/klines?symbol=${s}&interval=${i}&limit=500`,
+            (s, i) => `https://api.binance.com/api/v3/klines?symbol=${s}&interval=${i}&limit=500`
+        ];
+
+        async function fetchWithFallback(symbol, interval) {
+            let lastError;
+            for (let serverFn of apiServers) {
+                try {
+                    const url = serverFn(symbol, interval);
+                    const res = await fetch(url);
+                    if (res.ok) {
+                        return await res.json();
+                    }
+                } catch (e) {
+                    lastError = e;
+                }
+            }
+            throw lastError || new Error("اتصال به هیچ‌کدام از سرورها برقرار نشد");
+        }
+
         async function loadMarketData() {
             const symbol = document.getElementById('customSymbol').value.trim().toUpperCase();
             const interval = document.getElementById('timeframe').value;
             const statusEl = document.getElementById('status');
 
-            statusEl.innerText = 'در حال ارتباط با سرور...';
+            statusEl.innerText = '⏳ در حال تست سرورها و دانلود ۵۰۰ کندل...';
             statusEl.style.color = '#f39c12';
 
             try {
-                // دریافت دقیقاً 500 کندل آخر
-                const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=500`);
-                if (!res.ok) throw new Error('نماد نامعتبر است یا فیلترشکن قطع است');
-                
-                const rawData = await res.json();
+                const rawData = await fetchWithFallback(symbol, interval);
 
-                // 1. آماده‌سازی دیتا برای چارت
                 const chartData = rawData.map(d => ({
                     time: d[0] / 1000,
                     open: parseFloat(d[1]),
@@ -194,7 +157,6 @@
                 }));
                 candleSeries.setData(chartData);
 
-                // 2. آماده‌سازی دیتا با ساعت بسیار منظم برای کادر متنی
                 let textOutput = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
                 textOutput += "------------------------------------------------------------------------------------\n";
 
@@ -205,44 +167,40 @@
                     const low = parseFloat(d[3]).toFixed(2).padEnd(10);
                     const close = parseFloat(d[4]).toFixed(2).padEnd(10);
                     const vol = parseFloat(d[5]).toFixed(2);
-                    
                     textOutput += `${timeStr} | ${open} | ${high} | ${low} | ${close} | ${vol}\n`;
                 });
 
                 document.getElementById('dataBox').value = textOutput;
-
-                statusEl.innerText = '🟢 متصل و زنده';
+                statusEl.innerText = '🟢 متصل شد (۵۰۰ کندل آماده کپی)';
                 statusEl.style.color = '#2ecc71';
 
-                // اتصال وب‌سوکت برای حرکت لحظه‌ای چارت
                 startWs(symbol, interval);
 
             } catch (err) {
-                statusEl.innerText = '❌ خطا: نماد اشتباه است یا VPN قطع می‌باشد.';
+                console.error(err);
+                statusEl.innerText = '❌ سرور مسدود است. لطفاً لوکیشن VPN خود را تغییر دهید (ترجیحاً سوئیس یا ترکیه).';
                 statusEl.style.color = '#e74c3c';
             }
         }
 
-        // وب‌سوکت زنده و بدون تاخیر
         function startWs(symbol, interval) {
             if (ws) ws.close();
-            ws = new WebSocket(`wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`);
-
-            ws.onmessage = (event) => {
-                const message = JSON.parse(event.data);
-                const k = message.k;
-
-                candleSeries.update({
-                    time: k.t / 1000,
-                    open: parseFloat(k.o),
-                    high: parseFloat(k.h),
-                    low: parseFloat(k.l),
-                    close: parseFloat(k.c)
-                });
-            };
+            try {
+                ws = new WebSocket(`wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`);
+                ws.onmessage = (event) => {
+                    const message = JSON.parse(event.data);
+                    const k = message.k;
+                    candleSeries.update({
+                        time: k.t / 1000,
+                        open: parseFloat(k.o),
+                        high: parseFloat(k.h),
+                        low: parseFloat(k.l),
+                        close: parseFloat(k.c)
+                    });
+                };
+            } catch(e) {}
         }
 
-        // تابع دکمه کپی کردن
         function copyData() {
             const dataBox = document.getElementById('dataBox');
             if (!dataBox.value) return;
@@ -258,12 +216,10 @@
             });
         }
 
-        // تغییر سایز چارت
         window.addEventListener('resize', () => {
             chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
         });
 
-        // شروع اولیه
         loadMarketData();
     </script>
 </body>
