@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده و ۵۰۰ کندل (سازگار با آلمان)</title>
+    <title>چارت زنده طلا و کپی ۵۰۰ کندل</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -18,18 +18,20 @@
             display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
             border-bottom: 1px solid #2a2e39;
         }
-        select, input, button {
+        select, button {
             background-color: #2a2e39; color: white; border: 1px solid #363c4e;
             padding: 6px 12px; border-radius: 4px; font-family: inherit; font-size: 13px;
+            cursor: pointer;
         }
-        button { cursor: pointer; }
         .btn-fetch { background-color: #2962ff; }
+        .btn-fetch:hover { background-color: #1e4bd8; }
         .btn-copy { background-color: #26a69a; font-weight: bold; }
+        .btn-copy:hover { background-color: #2bbbad; }
         .main-container { display: flex; flex: 1; height: calc(100vh - 55px); }
         #chart-container { flex: 2; height: 100%; border-left: 1px solid #2a2e39; }
         .data-container {
             flex: 1; display: flex; flex-direction: column;
-            background-color: #181b24; padding: 10px; min-width: 340px;
+            background-color: #181b24; padding: 10px; min-width: 350px;
         }
         .data-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
         textarea {
@@ -44,27 +46,25 @@
 
     <div class="toolbar">
         <label>نماد:</label>
-        <select id="symbolSelect" onchange="updateSymbolInput()">
-            <option value="PAXGUSDT">طلای جهانی (XAU / USD)</option>
-            <option value="BTCUSDT">بیت‌کوین (BTC / USDT)</option>
-            <option value="ETHUSDT">اتریوم (ETH / USDT)</option>
-            <option value="SOLUSDT">سولانا (SOL / USDT)</option>
-            <option value="custom">-- نماد دلخواه --</option>
+        <select id="symbolSelect" onchange="loadData()">
+            <option value="tXAUT:USD">انس طلا جهانی (XAU / USD)</option>
+            <option value="tBTCUSD">بیت‌کوین (BTC / USD)</option>
+            <option value="tETHUSD">اتریوم (ETH / USD)</option>
+            <option value="tSOLUSD">سولانا (SOL / USD)</option>
         </select>
-        <input type="text" id="customSymbol" value="PAXGUSDT" style="text-transform: uppercase; width: 110px;">
 
         <label>تایم‌فریم:</label>
-        <select id="timeframe" onchange="loadMarketData()">
+        <select id="timeframe" onchange="loadData()">
             <option value="1m">1 دقیقه</option>
             <option value="5m">5 دقیقه</option>
             <option value="15m">15 دقیقه</option>
-            <option value="60m">1 ساعته</option>
-            <option value="4h">4 ساعته</option>
-            <option value="1d">1 روزه</option>
+            <option value="30m">30 دقیقه</option>
+            <option value="1h">1 ساعته</option>
+            <option value="1D">1 روزه</option>
         </select>
 
-        <button class="btn-fetch" onclick="loadMarketData()">بروزرسانی داده‌ها</button>
-        <div id="status">در حال دریافت داده‌ها...</div>
+        <button class="btn-fetch" onclick="loadData()">بروزرسانی</button>
+        <div id="status">در حال اتصال...</div>
     </div>
 
     <div class="main-container">
@@ -74,12 +74,12 @@
                 <span>📋 دیتای ۵۰۰ کندل اخیر</span>
                 <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی تمام داده‌ها (Copy)</button>
             </div>
-            <textarea id="dataBox" readonly placeholder="در حال بارگذاری ۵۰۰ کندل..."></textarea>
+            <textarea id="dataBox" readonly placeholder="در حال دریافت داده‌ها..."></textarea>
         </div>
     </div>
 
     <script>
-        let chart, candleSeries, liveIntervalTimer;
+        let chart, candleSeries, ws;
 
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
@@ -94,9 +94,9 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // فرمت منظم و دقیق ساعت به وقت محلی
-        function formatReadableTime(timestamp) {
-            const d = new Date(timestamp);
+        // ساعت محلی کاملاً منظم
+        function formatTime(ts) {
+            const d = new Date(ts);
             const Y = d.getFullYear();
             const M = String(d.getMonth() + 1).padStart(2, '0');
             const D = String(d.getDate()).padStart(2, '0');
@@ -106,88 +106,97 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        function updateSymbolInput() {
-            const selectVal = document.getElementById('symbolSelect').value;
-            if (selectVal !== 'custom') {
-                document.getElementById('customSymbol').value = selectVal;
-            }
-            loadMarketData();
-        }
-
-        // دریافت دیتای اولیه ۵۰۰ کندل از سرور MEXC (بدون تحریم آلمان)
-        async function loadMarketData() {
-            if (liveIntervalTimer) clearInterval(liveIntervalTimer);
-
-            const symbol = document.getElementById('customSymbol').value.trim().toUpperCase();
+        async function loadData() {
+            const symbol = document.getElementById('symbolSelect').value;
             const interval = document.getElementById('timeframe').value;
-            const statusEl = document.getElementById('status');
+            const status = document.getElementById('status');
 
-            statusEl.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
-            statusEl.style.color = '#f39c12';
+            status.innerText = '⏳ در حال دریافت داده‌ها...';
+            status.style.color = '#f39c12';
 
             try {
-                const url = `https://api.mexc.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=500`;
+                // دریافت 500 کندل از سرور آزاد Bitfinex بدون بلاک آی‌پی
+                const url = `https://api-pub.bitfinex.com/v2/candles/trade:${interval}:${symbol}/hist?limit=500`;
                 const res = await fetch(url);
-                if (!res.ok) throw new Error("خطا در پاسخ سرور");
+                if (!res.ok) throw new Error("خطا در ارتباط با سرور");
 
-                const rawData = await res.json();
+                const raw = await res.json();
+                
+                // دیتای دریافتی را برعکس می‌کنیم تا از قدیم به جدید مرتب شود
+                const data = raw.slice().reverse();
 
-                // تبدیل به فرمت چارت
-                const chartData = rawData.map(d => ({
-                    time: d[0] / 1000,
-                    open: parseFloat(d[1]),
-                    high: parseFloat(d[2]),
-                    low: parseFloat(d[3]),
-                    close: parseFloat(d[4])
+                // 1. نمایش در چارت
+                const chartData = data.map(d => ({
+                    time: Math.floor(d[0] / 1000),
+                    open: Number(d[1]),
+                    close: Number(d[2]),
+                    high: Number(d[3]),
+                    low: Number(d[4])
                 }));
                 candleSeries.setData(chartData);
 
-                // تبدیل به فرمت متنی تمیز با ساعت دقیق
-                let textOutput = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
-                textOutput += "------------------------------------------------------------------------------------\n";
+                // 2. آماده‌سازی برای کپی با فرمت تمیز
+                let text = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
+                text += "------------------------------------------------------------------------------------\n";
 
-                rawData.forEach(d => {
-                    const timeStr = formatReadableTime(d[0]);
-                    const open = parseFloat(d[1]).toFixed(2).padEnd(10);
-                    const high = parseFloat(d[2]).toFixed(2).padEnd(10);
-                    const low = parseFloat(d[3]).toFixed(2).padEnd(10);
-                    const close = parseFloat(d[4]).toFixed(2).padEnd(10);
-                    const vol = parseFloat(d[5]).toFixed(2);
-                    textOutput += `${timeStr} | ${open} | ${high} | ${low} | ${close} | ${vol}\n`;
+                data.forEach(d => {
+                    const timeStr = formatTime(d[0]);
+                    const open = Number(d[1]).toFixed(2).padEnd(10);
+                    const close = Number(d[2]).toFixed(2).padEnd(10);
+                    const high = Number(d[3]).toFixed(2).padEnd(10);
+                    const low = Number(d[4]).toFixed(2).padEnd(10);
+                    const vol = Number(d[5]).toFixed(2);
+                    text += `${timeStr} | ${open} | ${high} | ${low} | ${close} | ${vol}\n`;
                 });
 
-                document.getElementById('dataBox').value = textOutput;
-                statusEl.innerText = '🟢 متصل شد (کاملاً زنده و بدون تاخیر)';
-                statusEl.style.color = '#2ecc71';
+                document.getElementById('dataBox').value = text;
+                status.innerText = '🟢 متصل شد (کاملاً زنده و بدون تاخیر)';
+                status.style.color = '#2ecc71';
 
-                // فعال‌سازی موتور آپدیت زنده (هر ۱.۵ ثانیه آخرین کندل بروز می‌شود)
-                startLiveTicker(symbol, interval);
+                // اتصال وب‌سوکت برای آپدیت لحظه‌ای تیک به تیک
+                startLiveSocket(symbol, interval);
 
             } catch (err) {
                 console.error(err);
-                statusEl.innerText = '❌ خطا در دریافت اطلاعات. اتصال اینترنت خود را بررسی کنید.';
-                statusEl.style.color = '#e74c3c';
+                status.innerText = '❌ خطا در اتصال به سرور';
+                status.style.color = '#e74c3c';
             }
         }
 
-        // بروزرسانی کندل آخر به صورت زنده (بدون معطلی و بدون تاخیر)
-        function startLiveTicker(symbol, interval) {
-            liveIntervalTimer = setInterval(async () => {
+        // وب سوکت مستقیم
+        function startLiveSocket(symbol, interval) {
+            if (ws) {
+                try { ws.close(); } catch(e){}
+            }
+
+            ws = new WebSocket('wss://api-pub.bitfinex.com/ws/2');
+
+            ws.onopen = () => {
+                ws.send(JSON.stringify({
+                    event: 'subscribe',
+                    channel: 'candles',
+                    key: `trade:${interval}:${symbol}`
+                }));
+            };
+
+            ws.onmessage = (msg) => {
                 try {
-                    const res = await fetch(`https://api.mexc.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=2`);
-                    if (res.ok) {
-                        const data = await res.json();
-                        const last = data[data.length - 1];
-                        candleSeries.update({
-                            time: last[0] / 1000,
-                            open: parseFloat(last[1]),
-                            high: parseFloat(last[2]),
-                            low: parseFloat(last[3]),
-                            close: parseFloat(last[4])
-                        });
+                    const res = JSON.parse(msg.data);
+                    if (Array.isArray(res) && res[1] !== 'hb' && Array.isArray(res[1])) {
+                        const candle = res[1];
+                        if (typeof candle[0] === 'number') {
+                            // آپدیت لحظه‌ای چارت با هر تغییر قیمت
+                            candleSeries.update({
+                                time: Math.floor(candle[0] / 1000),
+                                open: Number(candle[1]),
+                                close: Number(candle[2]),
+                                high: Number(candle[3]),
+                                low: Number(candle[4])
+                            });
+                        }
                     }
-                } catch (e) {}
-            }, 1500);
+                } catch(e){}
+            };
         }
 
         function copyData() {
@@ -209,7 +218,7 @@
             chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
         });
 
-        loadMarketData();
+        loadData();
     </script>
 </body>
 </html>
