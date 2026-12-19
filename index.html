@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت طلا و دانلود کندل‌ها</title>
+    <title>چارت زنده و استخراج ۵۰۰ کندل</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -12,131 +12,219 @@
             padding: 0;
             background-color: #131722;
             color: #d1d4dc;
-            font-family: Tahoma, sans-serif;
+            font-family: 'Segoe UI', Tahoma, sans-serif;
             display: flex;
             flex-direction: column;
             height: 100vh;
             overflow: hidden;
         }
+        /* نوار ابزار بالا */
         .toolbar {
-            height: 60px;
             background-color: #1e222d;
+            padding: 10px 15px;
             display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0 20px;
-            border-bottom: 1px solid #2a2e39;
-        }
-        .controls {
-            display: flex;
+            flex-wrap: wrap;
             gap: 10px;
             align-items: center;
+            border-bottom: 1px solid #2a2e39;
         }
-        select, button {
-            background-color: #2962ff;
+        select, input, button {
+            background-color: #2a2e39;
             color: white;
-            border: none;
-            padding: 8px 14px;
+            border: 1px solid #363c4e;
+            padding: 6px 12px;
             border-radius: 4px;
-            cursor: pointer;
             font-family: inherit;
             font-size: 13px;
         }
-        select {
-            background-color: #2a2e39;
+        button {
+            cursor: pointer;
+            transition: 0.2s;
         }
-        button:hover { background-color: #1e4bd8; }
-        .btn-download {
-            background-color: #26a69a;
-            font-weight: bold;
-        }
-        .btn-download:hover { background-color: #2bbbad; }
-        #chart-container {
+        .btn-fetch { background-color: #2962ff; }
+        .btn-fetch:hover { background-color: #1e4bd8; }
+        .btn-copy { background-color: #26a69a; font-weight: bold; }
+        .btn-copy:hover { background-color: #2bbbad; }
+
+        /* بخش اصلی: تقسیم به چارت و کادر دیتا */
+        .main-container {
+            display: flex;
             flex: 1;
-            width: 100%;
-            position: relative;
+            height: calc(100vh - 55px);
         }
-        #status {
-            font-size: 12px;
-            color: #f39c12;
+        #chart-container {
+            flex: 2;
+            height: 100%;
+            border-left: 1px solid #2a2e39;
         }
+        .data-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: #181b24;
+            padding: 10px;
+            min-width: 320px;
+        }
+        .data-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        textarea {
+            flex: 1;
+            background-color: #0f1117;
+            color: #00e676;
+            border: 1px solid #2a2e39;
+            border-radius: 4px;
+            padding: 10px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            resize: none;
+            direction: ltr;
+            white-space: pre;
+        }
+        #status { font-size: 12px; margin-right: auto; }
     </style>
 </head>
 <body>
 
     <div class="toolbar">
-        <div class="controls">
-            <span style="font-weight: bold; color: #f1c40f;">نماد: طلا (XAU / USD)</span>
-            
-            <label>تایم فریم:</label>
-            <select id="timeframe" onchange="changeTimeframe()">
-                <option value="1m">1 دقیقه</option>
-                <option value="5m">5 دقیقه</option>
-                <option value="15m">15 دقیقه</option>
-                <option value="1h">1 ساعته</option>
-                <option value="4h">4 ساعته</option>
-                <option value="1d">1 روزه</option>
-            </select>
+        <label>نماد:</label>
+        <select id="symbolSelect" onchange="updateSymbolInput()">
+            <option value="PAXGUSDT">طلا جهانی (XAU / USD)</option>
+            <option value="BTCUSDT">بیت‌کوین (BTC / USDT)</option>
+            <option value="ETHUSDT">اتریوم (ETH / USDT)</option>
+            <option value="EURUSDT">یورو به تتر (EUR / USDT)</option>
+            <option value="custom">-- نماد دلخواه --</option>
+        </select>
+        <input type="text" id="customSymbol" value="PAXGUSDT" style="text-transform: uppercase; width: 110px;">
 
-            <button class="btn-download" onclick="downloadCSV()">📥 دانلود ۵۰۰ کندل آخر (اکسل/CSV)</button>
-        </div>
-        <div id="status">در حال اتصال...</div>
+        <label>تایم‌فریم:</label>
+        <select id="timeframe">
+            <option value="1m">1 دقیقه</option>
+            <option value="5m">5 دقیقه</option>
+            <option value="15m">15 دقیقه</option>
+            <option value="1h">1 ساعته</option>
+            <option value="4h">4 ساعته</option>
+            <option value="1d">1 روزه</option>
+        </select>
+
+        <button class="btn-fetch" onclick="loadMarketData()">بروزرسانی چارت</button>
+        <div id="status">در حال بارگذاری...</div>
     </div>
 
-    <div id="chart-container"></div>
+    <div class="main-container">
+        <!-- چارت کندل‌استیک -->
+        <div id="chart-container"></div>
+
+        <!-- باکس دیتا و دکمه کپی (مشابه سایت مدنظر شما) -->
+        <div class="data-container">
+            <div class="data-header">
+                <span>📋 دیتای ۵۰۰ کندل اخیر</span>
+                <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی تمام داده‌ها (Copy)</button>
+            </div>
+            <textarea id="dataBox" readonly placeholder="داده‌ها اینجا لود می‌شوند..."></textarea>
+        </div>
+    </div>
 
     <script>
-        // برای طلا از PAXGUSDT استفاده می‌شود که معادل دقیق 1 اونس طلای جهانی است
-        const symbol = 'PAXGUSDT'; 
-        let interval = '1m';
-        let rawCandlesData = []; // ذخیره ۵۰۰ کندل
-        let ws;
+        let chart, candleSeries, ws;
 
+        // تنظیمات ساخت چارت
         const chartContainer = document.getElementById('chart-container');
-        const chart = LightweightCharts.createChart(chartContainer, {
+        chart = LightweightCharts.createChart(chartContainer, {
             layout: { background: { color: '#131722' }, textColor: '#d1d4dc' },
             grid: { vertLines: { color: '#242732' }, horzLines: { color: '#242732' } },
-            timeScale: { timeVisible: true, secondsVisible: false },
+            timeScale: { 
+                timeVisible: true, 
+                secondsVisible: false
+            }
         });
 
-        const candleSeries = chart.addCandlestickSeries({
+        candleSeries = chart.addCandlestickSeries({
             upColor: '#26a69a', downColor: '#ef5350',
             borderVisible: false,
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        async function loadData() {
-            document.getElementById('status').innerText = 'در حال دریافت اطلاعات... (VPN را بررسی کنید)';
-            document.getElementById('status').style.color = '#f39c12';
+        // اصلاح و فرمت‌بندی دقیق ساعت و تاریخ به وقت محلی
+        function formatReadableTime(timestamp) {
+            const d = new Date(timestamp);
+            const Y = d.getFullYear();
+            const M = String(d.getMonth() + 1).padStart(2, '0');
+            const D = String(d.getDate()).padStart(2, '0');
+            const h = String(d.getHours()).padStart(2, '0');
+            const m = String(d.getMinutes()).padStart(2, '0');
+            const s = String(d.getSeconds()).padStart(2, '0');
+            return `${Y}-${M}-${D} ${h}:${m}:${s}`;
+        }
+
+        // انتخاب نماد از منو
+        function updateSymbolInput() {
+            const selectVal = document.getElementById('symbolSelect').value;
+            if (selectVal !== 'custom') {
+                document.getElementById('customSymbol').value = selectVal;
+            }
+            loadMarketData();
+        }
+
+        async function loadMarketData() {
+            const symbol = document.getElementById('customSymbol').value.trim().toUpperCase();
+            const interval = document.getElementById('timeframe').value;
+            const statusEl = document.getElementById('status');
+
+            statusEl.innerText = 'در حال ارتباط با سرور...';
+            statusEl.style.color = '#f39c12';
 
             try {
                 // دریافت دقیقاً 500 کندل آخر
-                const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=500`);
-                if (!response.ok) throw new Error('خطا در شبکه');
+                const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=500`);
+                if (!res.ok) throw new Error('نماد نامعتبر است یا فیلترشکن قطع است');
                 
-                const data = await response.json();
-                rawCandlesData = data; // ذخیره برای دانلود
+                const rawData = await res.json();
 
-                const formattedData = data.map(d => ({
+                // 1. آماده‌سازی دیتا برای چارت
+                const chartData = rawData.map(d => ({
                     time: d[0] / 1000,
                     open: parseFloat(d[1]),
                     high: parseFloat(d[2]),
                     low: parseFloat(d[3]),
                     close: parseFloat(d[4])
                 }));
+                candleSeries.setData(chartData);
 
-                candleSeries.setData(formattedData);
-                document.getElementById('status').innerText = '🟢 متصل و زنده';
-                document.getElementById('status').style.color = '#2ecc71';
+                // 2. آماده‌سازی دیتا با ساعت بسیار منظم برای کادر متنی
+                let textOutput = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
+                textOutput += "------------------------------------------------------------------------------------\n";
 
-                startWebSocket();
+                rawData.forEach(d => {
+                    const timeStr = formatReadableTime(d[0]);
+                    const open = parseFloat(d[1]).toFixed(2).padEnd(10);
+                    const high = parseFloat(d[2]).toFixed(2).padEnd(10);
+                    const low = parseFloat(d[3]).toFixed(2).padEnd(10);
+                    const close = parseFloat(d[4]).toFixed(2).padEnd(10);
+                    const vol = parseFloat(d[5]).toFixed(2);
+                    
+                    textOutput += `${timeStr} | ${open} | ${high} | ${low} | ${close} | ${vol}\n`;
+                });
+
+                document.getElementById('dataBox').value = textOutput;
+
+                statusEl.innerText = '🟢 متصل و زنده';
+                statusEl.style.color = '#2ecc71';
+
+                // اتصال وب‌سوکت برای حرکت لحظه‌ای چارت
+                startWs(symbol, interval);
+
             } catch (err) {
-                document.getElementById('status').innerText = '❌ خطا! لطفاً فیلترشکن خود را روشن کنید.';
-                document.getElementById('status').style.color = '#e74c3c';
+                statusEl.innerText = '❌ خطا: نماد اشتباه است یا VPN قطع می‌باشد.';
+                statusEl.style.color = '#e74c3c';
             }
         }
 
-        function startWebSocket() {
+        // وب‌سوکت زنده و بدون تاخیر
+        function startWs(symbol, interval) {
             if (ws) ws.close();
             ws = new WebSocket(`wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`);
 
@@ -154,49 +242,29 @@
             };
         }
 
-        function changeTimeframe() {
-            interval = document.getElementById('timeframe').value;
-            loadData();
-        }
+        // تابع دکمه کپی کردن
+        function copyData() {
+            const dataBox = document.getElementById('dataBox');
+            if (!dataBox.value) return;
 
-        // تابع دانلود 500 کندل به صورت فایل اکسل/CSV
-        function downloadCSV() {
-            if (!rawCandlesData || rawCandlesData.length === 0) {
-                alert('داده‌ای برای دانلود موجود نیست! مطمئن شوید چارت لود شده است.');
-                return;
-            }
-
-            let csvContent = "data:text/csv;charset=utf-8,";
-            // ستون‌های فایل
-            csvContent += "Timestamp,Date_Time,Open,High,Low,Close,Volume\n";
-
-            rawCandlesData.forEach(row => {
-                const time = row[0];
-                const dateStr = new Date(time).toISOString().replace('T', ' ').replace('Z', '');
-                const open = row[1];
-                const high = row[2];
-                const low = row[3];
-                const close = row[4];
-                const volume = row[5];
-                
-                csvContent += `${time},${dateStr},${open},${high},${low},${close},${volume}\n`;
+            navigator.clipboard.writeText(dataBox.value).then(() => {
+                const btn = document.getElementById('copyBtn');
+                btn.innerText = '✅ کپی شد!';
+                btn.style.backgroundColor = '#00e676';
+                setTimeout(() => {
+                    btn.innerText = 'کپی تمام داده‌ها (Copy)';
+                    btn.style.backgroundColor = '#26a69a';
+                }, 2000);
             });
-
-            // ساخت لینک دانلود اتوماتیک
-            const encodedUri = encodeURI(csvContent);
-            const link = document.createElement("a");
-            link.setAttribute("href", encodedUri);
-            link.setAttribute("download", `XAUUSD_${interval}_last500_candles.csv`);
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
         }
 
-        loadData();
-
+        // تغییر سایز چارت
         window.addEventListener('resize', () => {
-            chart.resize(window.innerWidth, window.innerHeight - 60);
+            chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
         });
+
+        // شروع اولیه
+        loadMarketData();
     </script>
 </body>
 </html>
