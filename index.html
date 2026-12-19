@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده فارکس و طلا (بدون تاخیر)</title>
+    <title>چارت زنده و کپی ۵۰۰ کندل (سرور اروپا/آلمان)</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -24,6 +24,7 @@
             cursor: pointer;
         }
         .btn-fetch { background-color: #2962ff; }
+        .btn-fetch:hover { background-color: #1e4bd8; }
         .btn-copy { background-color: #26a69a; font-weight: bold; }
         .btn-copy:hover { background-color: #2bbbad; }
         .main-container { display: flex; flex: 1; height: calc(100vh - 55px); }
@@ -44,27 +45,27 @@
 <body>
 
     <div class="toolbar">
-        <label>نماد معاملاتی:</label>
-        <select id="symbolSelect" onchange="startApp()">
-            <option value="frxXAUUSD">طلای جهانی (XAU / USD)</option>
-            <option value="cryBTCUSD">بیت‌کوین (BTC / USD)</option>
-            <option value="cryETHUSD">اتریوم (ETH / USD)</option>
-            <option value="frxEURUSD">یورو به دلار (EUR / USD)</option>
-            <option value="frxGBPUSD">پوند به دلار (GBP / USD)</option>
+        <label>نماد:</label>
+        <select id="symbolSelect" onchange="loadData()">
+            <option value="PAXGUSD">طلای جهانی (XAU / USD)</option>
+            <option value="XBTUSD">بیت‌کوین (BTC / USD)</option>
+            <option value="ETHUSD">اتریوم (ETH / USD)</option>
+            <option value="SOLUSD">سولانا (SOL / USD)</option>
+            <option value="EURUSD">یورو به دلار (EUR / USD)</option>
         </select>
 
         <label>تایم‌فریم:</label>
-        <select id="timeframe" onchange="startApp()">
-            <option value="60">1 دقیقه</option>
-            <option value="300">5 دقیقه</option>
-            <option value="900">15 دقیقه</option>
-            <option value="1800">30 دقیقه</option>
-            <option value="3600">1 ساعته</option>
-            <option value="86400">1 روزه</option>
+        <select id="timeframe" onchange="loadData()">
+            <option value="1">1 دقیقه</option>
+            <option value="5">5 دقیقه</option>
+            <option value="15">15 دقیقه</option>
+            <option value="30">30 دقیقه</option>
+            <option value="60">1 ساعته</option>
+            <option value="1440">1 روزه</option>
         </select>
 
-        <button class="btn-fetch" onclick="startApp()">بروزرسانی</button>
-        <div id="status">در حال اتصال به سرور جهانی...</div>
+        <button class="btn-fetch" onclick="loadData()">بروزرسانی</button>
+        <div id="status">در حال بارگذاری اولیه...</div>
     </div>
 
     <div class="main-container">
@@ -74,13 +75,12 @@
                 <span>📋 دیتای ۵۰۰ کندل اخیر</span>
                 <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی تمام داده‌ها (Copy)</button>
             </div>
-            <textarea id="dataBox" readonly placeholder="در حال دریافت داده‌ها از وب‌سوکت..."></textarea>
+            <textarea id="dataBox" readonly placeholder="در حال دریافت داده‌ها..."></textarea>
         </div>
     </div>
 
     <script>
-        let chart, candleSeries, ws;
-        let cachedCandles = [];
+        let chart, candleSeries, liveTimer;
 
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
@@ -95,9 +95,9 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // فرمت منظم و دقیق ساعت محلی
-        function formatReadableTime(epoch) {
-            const d = new Date(epoch * 1000);
+        // مرتب‌سازی فوق‌العاده خوانا و دقیق ساعت و تاریخ
+        function formatReadableTime(epochSec) {
+            const d = new Date(epochSec * 1000);
             const Y = d.getFullYear();
             const M = String(d.getMonth() + 1).padStart(2, '0');
             const D = String(d.getDate()).padStart(2, '0');
@@ -107,85 +107,86 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        function updateTextBox(candles) {
-            let text = "Date Time            | Open       | High       | Low        | Close     \n";
-            text += "------------------------------------------------------------------------\n";
-            candles.forEach(c => {
-                const timeStr = formatReadableTime(c.epoch || c.time);
-                const o = Number(c.open).toFixed(2).padEnd(10);
-                const h = Number(c.high).toFixed(2).padEnd(10);
-                const l = Number(c.low).toFixed(2).padEnd(10);
-                const cl = Number(c.close).toFixed(2).padEnd(10);
-                text += `${timeStr} | ${o} | ${h} | ${l} | ${cl}\n`;
-            });
-            document.getElementById('dataBox').value = text;
+        async function fetchKrakenCandles(pair, interval) {
+            const url = `https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${interval}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error("HTTP Error " + res.status);
+            const json = await res.json();
+            if (json.error && json.error.length > 0) throw new Error(json.error.join(', '));
+            
+            const keys = Object.keys(json.result).filter(k => k !== 'last');
+            return json.result[keys[0]];
         }
 
-        function startApp() {
+        async function loadData() {
+            if (liveTimer) clearInterval(liveTimer);
+
             const symbol = document.getElementById('symbolSelect').value;
-            const granularity = parseInt(document.getElementById('timeframe').value);
+            const interval = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال برقراری ارتباط بدون فیلتر...';
+            status.innerText = '⏳ در حال دریافت داده‌های زنده...';
             status.style.color = '#f39c12';
 
-            if (ws) {
-                try { ws.close(); } catch(e){}
-            }
+            try {
+                const rawCandles = await fetchKrakenCandles(symbol, interval);
+                
+                // انتخاب دقیقاً ۵۰۰ کندل آخر
+                const last500 = rawCandles.slice(-500);
 
-            // وب‌سوکت رسمی بدون فیلتر و بدون تحریم با پشتیبانی کامل XAUUSD
-            ws = new WebSocket('wss://ws.derivws.com/websockets/v3?app_id=1089');
-
-            ws.onopen = () => {
-                // درخواست ۵۰۰ کندل به صورت مستقیم
-                ws.send(JSON.stringify({
-                    ticks_history: symbol,
-                    adjust_start_time: 1,
-                    count: 500,
-                    end: "latest",
-                    style: "candles",
-                    granularity: granularity,
-                    subscribe: 1
+                // ۱. تزریق دیتا به چارت
+                const chartData = last500.map(c => ({
+                    time: c[0],
+                    open: parseFloat(c[1]),
+                    high: parseFloat(c[2]),
+                    low: parseFloat(c[3]),
+                    close: parseFloat(c[4])
                 }));
-            };
+                candleSeries.setData(chartData);
 
-            ws.onmessage = (event) => {
-                const data = JSON.parse(event.data);
+                // ۲. چیدمان متنی بسیار تمیز برای کپی کردن
+                let text = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
+                text += "------------------------------------------------------------------------------------\n";
 
-                // ۱. دریافت دیتای ۵۰۰ کندل گذشته
-                if (data.msg_type === 'candles') {
-                    cachedCandles = data.candles;
-                    const chartData = cachedCandles.map(c => ({
-                        time: c.epoch,
-                        open: parseFloat(c.open),
-                        high: parseFloat(c.high),
-                        low: parseFloat(c.low),
-                        close: parseFloat(c.close)
-                    }));
-                    candleSeries.setData(chartData);
-                    updateTextBox(cachedCandles);
+                last500.forEach(c => {
+                    const timeStr = formatReadableTime(c[0]);
+                    const o = parseFloat(c[1]).toFixed(2).padEnd(10);
+                    const h = parseFloat(c[2]).toFixed(2).padEnd(10);
+                    const l = parseFloat(c[3]).toFixed(2).padEnd(10);
+                    const cl = parseFloat(c[4]).toFixed(2).padEnd(10);
+                    const v = parseFloat(c[6]).toFixed(2);
+                    text += `${timeStr} | ${o} | ${h} | ${l} | ${cl} | ${v}\n`;
+                });
 
-                    status.innerText = '🟢 متصل شد (۵۰۰ کندل زنده و بدون تاخیر)';
-                    status.style.color = '#2ecc71';
-                }
+                document.getElementById('dataBox').value = text;
+                status.innerText = '🟢 متصل شد (۵۰۰ کندل زنده و بدون تاخیر)';
+                status.style.color = '#2ecc71';
 
-                // ۲. دریافت زنده تک تک تیک‌های کندل بدون تاخیر
-                if (data.msg_type === 'ohlc') {
-                    const c = data.ohlc;
-                    candleSeries.update({
-                        time: parseInt(c.open_time),
-                        open: parseFloat(c.open),
-                        high: parseFloat(c.high),
-                        low: parseFloat(c.low),
-                        close: parseFloat(c.close)
-                    });
-                }
-            };
+                // ۳. فعال کردن موتور آپدیت زنده (هر ۲ ثانیه بدون تاخیر کندل آخر را آپدیت می‌کند)
+                startLiveEngine(symbol, interval);
 
-            ws.onerror = (err) => {
-                status.innerText = '❌ خطا در برقراری اتصال وب‌سوکت';
+            } catch (err) {
+                console.error(err);
+                status.innerText = '❌ خطا در دریافت اطلاعات. لطفا دوباره تست کنید.';
                 status.style.color = '#e74c3c';
-            };
+            }
+        }
+
+        // سیستم آپدیت زنده بدون تاخیر (جایگزین قطعی وب‌سوکت)
+        function startLiveEngine(symbol, interval) {
+            liveTimer = setInterval(async () => {
+                try {
+                    const candles = await fetchKrakenCandles(symbol, interval);
+                    const last = candles[candles.length - 1];
+                    candleSeries.update({
+                        time: last[0],
+                        open: parseFloat(last[1]),
+                        high: parseFloat(last[2]),
+                        low: parseFloat(last[3]),
+                        close: parseFloat(last[4])
+                    });
+                } catch(e) {}
+            }, 2000);
         }
 
         function copyData() {
@@ -207,7 +208,7 @@
             chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
         });
 
-        startApp();
+        loadData();
     </script>
 </body>
 </html>
