@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده و بدون تاخیر طلا (XAUUSD)</title>
+    <title>چارت طلا (XAUUSD) - دیتای زنده و ۵۰۰ کندل</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -46,10 +46,10 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="PAXG_USDT">طلای جهانی (XAU / USD)</option>
-            <option value="BTC_USDT">بیت‌کوین (BTC / USDT)</option>
-            <option value="ETH_USDT">اتریوم (ETH / USDT)</option>
-            <option value="SOL_USDT">سولانا (SOL / USDT)</option>
+            <option value="XAUUSDT">طلای جهانی واقعی (XAU / USD)</option>
+            <option value="BTCUSDT">بیت‌کوین (BTC / USDT)</option>
+            <option value="ETHUSDT">اتریوم (ETH / USDT)</option>
+            <option value="SOLUSDT">سولانا (SOL / USDT)</option>
         </select>
 
         <label>تایم‌فریم:</label>
@@ -72,14 +72,15 @@
         <div class="data-container">
             <div class="data-header">
                 <span>📋 دیتای ۵۰۰ کندل اخیر</span>
-                <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی تمام داده‌ها (Copy)</button>
+                <button class="btn-copy" id="copyBtn" onclick="copyData()">📋 کپی تمام داده‌ها (Copy)</button>
             </div>
-            <textarea id="dataBox" readonly placeholder="در حال دریافت داده‌ها..."></textarea>
+            <textarea id="dataBox" readonly placeholder="در حال آماده‌سازی دیتای ۵۰۰ کندل..."></textarea>
         </div>
     </div>
 
     <script>
         let chart, candleSeries, liveTimer;
+        let activeServerIndex = 0;
 
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
@@ -94,9 +95,9 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // ساعت محلی کاملاً منظم و خوانا
-        function formatTime(epochSec) {
-            const d = new Date(epochSec * 1000);
+        // تبدیل و چیدمان ساعت محلی با فرمت کامپیوتر بدون بهم‌ریختگی
+        function formatDateTime(timestampMs) {
+            const d = new Date(Number(timestampMs));
             const Y = d.getFullYear();
             const M = String(d.getMonth() + 1).padStart(2, '0');
             const D = String(d.getDate()).padStart(2, '0');
@@ -106,44 +107,79 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        // دریافت مستقیم کندل‌ها از سرور Gate.io بدون نیاز به پروکسی (CORS کاملاً آزاد)
-        async function fetchCandlesGate(symbol, interval) {
-            const url = `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${symbol}&interval=${interval}&limit=500`;
-            const res = await fetch(url);
-            if (!res.ok) throw new Error("Gate.io error");
-            const data = await res.json();
-            
-            // داده‌های Gate: [زمان, حجم, بسته, بالا, پایین, باز]
-            return data.map(c => ({
-                time: parseInt(c[0]),
-                open: parseFloat(c[5]),
-                high: parseFloat(c[3]),
-                low: parseFloat(c[4]),
-                close: parseFloat(c[2]),
-                volume: parseFloat(c[1])
-            })).sort((a, b) => a.time - b.time);
+        // تابع دریافت دیتا با تایم‌اوت هوشمند ۴ ثانیه‌ای (برای جلوگیری از گیر کردن)
+        async function fetchWithTimeout(url, ms = 4000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), ms);
+            try {
+                const res = await fetch(url, { signal: controller.signal });
+                clearTimeout(timer);
+                if (!res.ok) throw new Error("خطای سرور: " + res.status);
+                return await res.json();
+            } catch(err) {
+                clearTimeout(timer);
+                throw err;
+            }
         }
 
-        // سرور دوم کمکی (KuCoin) در صورت بروز هرگونه مشکل در اولی
-        async function fetchCandlesKuCoin(symbol, interval) {
-            const kuPair = symbol.replace('_', '-');
-            const kuIntervals = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1hour', '4h':'4hour', '1d':'1day' };
-            const tf = kuIntervals[interval] || '1min';
+        // سرور ۱: صرافی Bybit (دیتای مستقیم طلا XAUUSDT)
+        async function getFromBybit(symbol, interval) {
+            const tfMap = { '1m':'1', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '4h':'240', '1d':'D' };
+            const tf = tfMap[interval] || '1';
+            const url = `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${tf}&limit=500`;
             
-            const url = `https://api.kucoin.com/api/v1/market/candles?type=${tf}&symbol=${kuPair}`;
-            const res = await fetch(url);
-            if (!res.ok) throw new Error("KuCoin error");
-            const json = await res.json();
+            const json = await fetchWithTimeout(url, 4000);
+            if (json.retCode !== 0 || !json.result || !json.result.list) throw new Error("Bybit error");
+
+            return json.result.list.slice().reverse().map(item => ({
+                timeSec: Math.floor(Number(item[0]) / 1000),
+                timeMs: Number(item[0]),
+                open: parseFloat(item[1]),
+                high: parseFloat(item[2]),
+                low: parseFloat(item[3]),
+                close: parseFloat(item[4]),
+                volume: parseFloat(item[5])
+            }));
+        }
+
+        // سرور ۲: سرور عمومی Binance Vision (پشتیبان)
+        async function getFromBinance(symbol, interval) {
+            const sym = (symbol === 'XAUUSDT') ? 'PAXGUSDT' : symbol;
+            const url = `https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${interval}&limit=500`;
             
-            // داده‌های KuCoin: [زمان, باز, بسته, بالا, پایین, حجم]
-            return json.data.slice(0, 500).map(c => ({
-                time: parseInt(c[0]),
-                open: parseFloat(c[1]),
-                high: parseFloat(c[3]),
-                low: parseFloat(c[4]),
-                close: parseFloat(c[2]),
-                volume: parseFloat(c[5])
-            })).sort((a, b) => a.time - b.time);
+            const list = await fetchWithTimeout(url, 4000);
+            if (!Array.isArray(list)) throw new Error("Binance error");
+
+            return list.map(item => ({
+                timeSec: Math.floor(Number(item[0]) / 1000),
+                timeMs: Number(item[0]),
+                open: parseFloat(item[1]),
+                high: parseFloat(item[2]),
+                low: parseFloat(item[3]),
+                close: parseFloat(item[4]),
+                volume: parseFloat(item[5])
+            }));
+        }
+
+        // سرور ۳: صرافی CoinEx (پشتیبان دوم بدون فیلتر)
+        async function getFromCoinEx(symbol, interval) {
+            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1hour', '4h':'4hour', '1d':'1day' };
+            const tf = tfMap[interval] || '1min';
+            const sym = (symbol === 'XAUUSDT') ? 'PAXGUSDT' : symbol;
+            const url = `https://api.coinex.com/v2/spot/kline?market=${sym}&period=${tf}&limit=500`;
+
+            const json = await fetchWithTimeout(url, 4000);
+            if (json.code !== 0 || !json.data) throw new Error("CoinEx error");
+
+            return json.data.map(item => ({
+                timeSec: Math.floor(Number(item.created_at) / 1000),
+                timeMs: Number(item.created_at),
+                open: parseFloat(item.open),
+                high: parseFloat(item.high),
+                low: parseFloat(item.low),
+                close: parseFloat(item.close),
+                volume: parseFloat(item.volume)
+            }));
         }
 
         async function loadData() {
@@ -153,68 +189,84 @@
             const interval = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت داده‌های زنده...';
-            status.style.color = '#f39c12';
+            const servers = [
+                { name: 'بای‌بیت (XAUUSDT)', fn: getFromBybit },
+                { name: 'بایننس عمومی', fn: getFromBinance },
+                { name: 'کوین‌اکس', fn: getFromCoinEx }
+            ];
 
             let candles = null;
+            let successServerName = '';
 
-            // تلاش با سرور اصلی
-            try {
-                candles = await fetchCandlesGate(symbol, interval);
-            } catch (e1) {
-                // سوئیچ اتوماتیک به سرور کمکی
+            for (let i = 0; i < servers.length; i++) {
                 try {
-                    candles = await fetchCandlesKuCoin(symbol, interval);
-                } catch (e2) {
-                    status.innerText = '❌ خطا در اتصال. لطفاً وی‌پی‌ان خود را قطع و وصل کنید.';
-                    status.style.color = '#e74c3c';
-                    return;
+                    status.innerText = `⏳ در حال تست اتصال به سرور ${i + 1} (${servers[i].name})...`;
+                    status.style.color = '#f39c12';
+                    candles = await servers[i].fn(symbol, interval);
+                    if (candles && candles.length > 0) {
+                        activeServerIndex = i;
+                        successServerName = servers[i].name;
+                        break;
+                    }
+                } catch(e) {
+                    console.warn(`سرور ${servers[i].name} پاسخ نداد، تست بعدی...`);
                 }
             }
 
-            // ۱. تزریق دیتا به چارت
-            candleSeries.setData(candles);
+            if (!candles) {
+                status.innerText = '❌ ارتباط با سرورها برقرار نشد. لطفاً چند ثانیه دیگر روی دکمه بروزرسانی بزنید.';
+                status.style.color = '#e74c3c';
+                return;
+            }
 
-            // ۲. چیدمان متنی ۵۰۰ کندل برای کپی کردن
-            let text = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
-            text += "------------------------------------------------------------------------------------\n";
+            // ۱. انتقال کامل ۵۰۰ کندل به چارت
+            const chartData = candles.map(c => ({
+                time: c.timeSec,
+                open: c.open,
+                high: c.high,
+                low: c.low,
+                close: c.close
+            }));
+            candleSeries.setData(chartData);
+
+            // ۲. مرتب‌سازی متن با ستون‌های منظم و دقیق برای کپی
+            let textLines = ["DateTime             | Open      | High      | Low       | Close     | Volume"];
+            textLines.push("--------------------------------------------------------------------------------");
 
             candles.forEach(c => {
-                const timeStr = formatTime(c.time);
-                const o = c.open.toFixed(2).padEnd(10);
-                const h = c.high.toFixed(2).padEnd(10);
-                const l = c.low.toFixed(2).padEnd(10);
-                const cl = c.close.toFixed(2).padEnd(10);
-                const v = c.volume.toFixed(2);
-                text += `${timeStr} | ${o} | ${h} | ${l} | ${cl} | ${v}\n`;
+                const t = formatDateTime(c.timeMs);
+                const o = c.open.toFixed(2).padStart(9);
+                const h = c.high.toFixed(2).padStart(9);
+                const l = c.low.toFixed(2).padStart(9);
+                const cl = c.close.toFixed(2).padStart(9);
+                const v = c.volume.toFixed(2).padStart(8);
+                textLines.push(`${t} | ${o} | ${h} | ${l} | ${cl} | ${v}`);
             });
 
-            document.getElementById('dataBox').value = text;
-            status.innerText = '🟢 متصل شد (۵۰۰ کندل زنده و بدون تاخیر)';
+            document.getElementById('dataBox').value = textLines.join('\n');
+            status.innerText = `🟢 متصل شد به ${successServerName} (۵۰۰ کندل زنده و بدون تاخیر)`;
             status.style.color = '#2ecc71';
 
-            // ۳. آپدیت ثانیه‌ای برای حذف هرگونه تاخیر (تیک زدن کندل باز در لحظه)
-            startLiveEngine(symbol, interval);
+            // ۳. آپدیت ثانیه‌ای کندل آخر برای حذف ۲ کندل تاخیر
+            startLiveTicker(symbol, interval, servers[activeServerIndex].fn);
         }
 
-        function startLiveEngine(symbol, interval) {
+        function startLiveTicker(symbol, interval, fetchFn) {
             liveTimer = setInterval(async () => {
                 try {
-                    const url = `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${symbol}&interval=${interval}&limit=2`;
-                    const res = await fetch(url);
-                    if (res.ok) {
-                        const data = await res.json();
-                        const last = data[data.length - 1];
+                    const freshCandles = await fetchFn(symbol, interval);
+                    if (freshCandles && freshCandles.length > 0) {
+                        const last = freshCandles[freshCandles.length - 1];
                         candleSeries.update({
-                            time: parseInt(last[0]),
-                            open: parseFloat(last[5]),
-                            high: parseFloat(last[3]),
-                            low: parseFloat(last[4]),
-                            close: parseFloat(last[2])
+                            time: last.timeSec,
+                            open: last.open,
+                            high: last.high,
+                            low: last.low,
+                            close: last.close
                         });
                     }
                 } catch(e) {}
-            }, 1500);
+            }, 2000);
         }
 
         function copyData() {
@@ -223,10 +275,10 @@
 
             navigator.clipboard.writeText(dataBox.value).then(() => {
                 const btn = document.getElementById('copyBtn');
-                btn.innerText = '✅ کپی شد!';
+                btn.innerText = '✅ ۵۰۰ کندل کپی شد!';
                 btn.style.backgroundColor = '#00e676';
                 setTimeout(() => {
-                    btn.innerText = 'کپی تمام داده‌ها (Copy)';
+                    btn.innerText = '📋 کپی تمام داده‌ها (Copy)';
                     btn.style.backgroundColor = '#26a69a';
                 }, 2000);
             });
