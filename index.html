@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>چارت زنده و بدون تاخیر</title>
+    <!-- کتابخانه فوق‌العاده سبک تریدینگ‌ویو -->
+    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #131722;
+            color: #d1d4dc;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        #chart-container {
+            width: 100vw;
+            height: 90vh;
+        }
+        .header {
+            height: 10vh;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h2 id="pair">BTC/USDT (1m) - Realtime</h2>
+    </div>
+    <div id="chart-container"></div>
+
+    <script>
+        const symbol = 'btcusdt';
+        const interval = '1m';
+
+        // ۱. ایجاد کانتینر چارت
+        const chartContainer = document.getElementById('chart-container');
+        const chart = LightweightCharts.createChart(chartContainer, {
+            layout: {
+                background: { color: '#131722' },
+                textColor: '#d1d4dc',
+            },
+            grid: {
+                vertLines: { color: '#242732' },
+                horzLines: { color: '#242732' },
+            },
+            timeScale: {
+                timeVisible: true,
+                secondsVisible: false,
+            },
+        });
+
+        // ۲. اضافه کردن سری کندل‌استیک
+        const candleSeries = chart.addCandlestickSeries({
+            upColor: '#26a69a',
+            downColor: '#ef5350',
+            borderVisible: false,
+            wickUpColor: '#26a69a',
+            wickDownColor: '#ef5350',
+        });
+
+        // ۳. دریافت دیتای گذشته (Historical Data)
+        async function fetchHistory() {
+            try {
+                const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol.toUpperCase()}&interval=${interval}&limit=200`);
+                const data = await response.json();
+                
+                const cdata = data.map(d => ({
+                    time: d[0] / 1000, // تبدیل به ثانیه برای کتابخانه
+                    open: parseFloat(d[1]),
+                    high: parseFloat(d[2]),
+                    low: parseFloat(d[3]),
+                    close: parseFloat(d[4])
+                }));
+
+                candleSeries.setData(cdata);
+                initWebSocket(); // بعد از دریافت تاریخچه، وب‌سوکت زنده وصل می‌شود
+            } catch (err) {
+                console.error("خطا در دریافت تاریخچه:", err);
+            }
+        }
+
+        // ۴. اتصال به WebSocket برای دیتای لحظه‌ای بدون تاخیر (Tick by Tick)
+        function initWebSocket() {
+            const ws = new WebSocket(`wss://stream.binance.com:9443/ws/${symbol}@kline_${interval}`);
+
+            ws.onmessage = (event) => {
+                const message = JSON.parse(event.data);
+                const k = message.k;
+
+                // بروزرسانی زنده کندل جاری (حتی قبل از بسته شدن)
+                candleSeries.update({
+                    time: k.t / 1000,
+                    open: parseFloat(k.o),
+                    high: parseFloat(k.h),
+                    low: parseFloat(k.l),
+                    close: parseFloat(k.c)
+                });
+            };
+
+            ws.onerror = (err) => console.error("WS Error:", err);
+            ws.onclose = () => setTimeout(initWebSocket, 3000); // اتصال مجدد در صورت قطع شدن
+        }
+
+        fetchHistory();
+
+        // ریسپانسیو بودن چارت
+        window.addEventListener('resize', () => {
+            chart.resize(window.innerWidth, window.innerHeight * 0.9);
+        });
+    </script>
+</body>
+</html>
