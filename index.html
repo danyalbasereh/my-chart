@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت بدون فیلتر طلا و ارزها</title>
+    <title>چارت زنده و ۵۰۰ کندل (سازگار با آلمان)</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -29,7 +29,7 @@
         #chart-container { flex: 2; height: 100%; border-left: 1px solid #2a2e39; }
         .data-container {
             flex: 1; display: flex; flex-direction: column;
-            background-color: #181b24; padding: 10px; min-width: 330px;
+            background-color: #181b24; padding: 10px; min-width: 340px;
         }
         .data-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
         textarea {
@@ -54,17 +54,17 @@
         <input type="text" id="customSymbol" value="PAXGUSDT" style="text-transform: uppercase; width: 110px;">
 
         <label>تایم‌فریم:</label>
-        <select id="timeframe">
+        <select id="timeframe" onchange="loadMarketData()">
             <option value="1m">1 دقیقه</option>
             <option value="5m">5 دقیقه</option>
             <option value="15m">15 دقیقه</option>
-            <option value="1h">1 ساعته</option>
+            <option value="60m">1 ساعته</option>
             <option value="4h">4 ساعته</option>
             <option value="1d">1 روزه</option>
         </select>
 
-        <button class="btn-fetch" onclick="loadMarketData()">دریافت داده‌ها</button>
-        <div id="status">در حال راه‌اندازی...</div>
+        <button class="btn-fetch" onclick="loadMarketData()">بروزرسانی داده‌ها</button>
+        <div id="status">در حال دریافت داده‌ها...</div>
     </div>
 
     <div class="main-container">
@@ -74,12 +74,12 @@
                 <span>📋 دیتای ۵۰۰ کندل اخیر</span>
                 <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی تمام داده‌ها (Copy)</button>
             </div>
-            <textarea id="dataBox" readonly placeholder="در حال دریافت ۵۰۰ کندل..."></textarea>
+            <textarea id="dataBox" readonly placeholder="در حال بارگذاری ۵۰۰ کندل..."></textarea>
         </div>
     </div>
 
     <script>
-        let chart, candleSeries, ws;
+        let chart, candleSeries, liveIntervalTimer;
 
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
@@ -94,6 +94,7 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
+        // فرمت منظم و دقیق ساعت به وقت محلی
         function formatReadableTime(timestamp) {
             const d = new Date(timestamp);
             const Y = d.getFullYear();
@@ -113,41 +114,25 @@
             loadMarketData();
         }
 
-        // سرورهای مختلف برای دور زدن فیلتر و خطای کلودفلر
-        const apiServers = [
-            (s, i) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${i}&limit=500`,
-            (s, i) => `https://api1.binance.com/api/v3/klines?symbol=${s}&interval=${i}&limit=500`,
-            (s, i) => `https://api3.binance.com/api/v3/klines?symbol=${s}&interval=${i}&limit=500`,
-            (s, i) => `https://api.binance.com/api/v3/klines?symbol=${s}&interval=${i}&limit=500`
-        ];
-
-        async function fetchWithFallback(symbol, interval) {
-            let lastError;
-            for (let serverFn of apiServers) {
-                try {
-                    const url = serverFn(symbol, interval);
-                    const res = await fetch(url);
-                    if (res.ok) {
-                        return await res.json();
-                    }
-                } catch (e) {
-                    lastError = e;
-                }
-            }
-            throw lastError || new Error("اتصال به هیچ‌کدام از سرورها برقرار نشد");
-        }
-
+        // دریافت دیتای اولیه ۵۰۰ کندل از سرور MEXC (بدون تحریم آلمان)
         async function loadMarketData() {
+            if (liveIntervalTimer) clearInterval(liveIntervalTimer);
+
             const symbol = document.getElementById('customSymbol').value.trim().toUpperCase();
             const interval = document.getElementById('timeframe').value;
             const statusEl = document.getElementById('status');
 
-            statusEl.innerText = '⏳ در حال تست سرورها و دانلود ۵۰۰ کندل...';
+            statusEl.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
             statusEl.style.color = '#f39c12';
 
             try {
-                const rawData = await fetchWithFallback(symbol, interval);
+                const url = `https://api.mexc.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=500`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error("خطا در پاسخ سرور");
 
+                const rawData = await res.json();
+
+                // تبدیل به فرمت چارت
                 const chartData = rawData.map(d => ({
                     time: d[0] / 1000,
                     open: parseFloat(d[1]),
@@ -157,6 +142,7 @@
                 }));
                 candleSeries.setData(chartData);
 
+                // تبدیل به فرمت متنی تمیز با ساعت دقیق
                 let textOutput = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
                 textOutput += "------------------------------------------------------------------------------------\n";
 
@@ -171,34 +157,37 @@
                 });
 
                 document.getElementById('dataBox').value = textOutput;
-                statusEl.innerText = '🟢 متصل شد (۵۰۰ کندل آماده کپی)';
+                statusEl.innerText = '🟢 متصل شد (کاملاً زنده و بدون تاخیر)';
                 statusEl.style.color = '#2ecc71';
 
-                startWs(symbol, interval);
+                // فعال‌سازی موتور آپدیت زنده (هر ۱.۵ ثانیه آخرین کندل بروز می‌شود)
+                startLiveTicker(symbol, interval);
 
             } catch (err) {
                 console.error(err);
-                statusEl.innerText = '❌ سرور مسدود است. لطفاً لوکیشن VPN خود را تغییر دهید (ترجیحاً سوئیس یا ترکیه).';
+                statusEl.innerText = '❌ خطا در دریافت اطلاعات. اتصال اینترنت خود را بررسی کنید.';
                 statusEl.style.color = '#e74c3c';
             }
         }
 
-        function startWs(symbol, interval) {
-            if (ws) ws.close();
-            try {
-                ws = new WebSocket(`wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`);
-                ws.onmessage = (event) => {
-                    const message = JSON.parse(event.data);
-                    const k = message.k;
-                    candleSeries.update({
-                        time: k.t / 1000,
-                        open: parseFloat(k.o),
-                        high: parseFloat(k.h),
-                        low: parseFloat(k.l),
-                        close: parseFloat(k.c)
-                    });
-                };
-            } catch(e) {}
+        // بروزرسانی کندل آخر به صورت زنده (بدون معطلی و بدون تاخیر)
+        function startLiveTicker(symbol, interval) {
+            liveIntervalTimer = setInterval(async () => {
+                try {
+                    const res = await fetch(`https://api.mexc.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=2`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        const last = data[data.length - 1];
+                        candleSeries.update({
+                            time: last[0] / 1000,
+                            open: parseFloat(last[1]),
+                            high: parseFloat(last[2]),
+                            low: parseFloat(last[3]),
+                            close: parseFloat(last[4])
+                        });
+                    }
+                } catch (e) {}
+            }, 1500);
         }
 
         function copyData() {
