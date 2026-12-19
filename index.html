@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده طلا و ۵۰۰ کندل (بدون تاخیر)</title>
+    <title>چارت زنده طلا و ۵۰۰ کندل (سرور اروپایی Bitstamp)</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -44,22 +44,23 @@
 <body>
 
     <div class="toolbar">
-        <label>نماد:</label>
+        <label>نماد معاملاتی:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="GOLD">طلای جهانی واقعی (XAU / USD)</option>
-            <option value="BTC">بیت‌کوین (BTC / USDT)</option>
-            <option value="ETH">اتریوم (ETH / USDT)</option>
-            <option value="SOL">سولانا (SOL / USDT)</option>
+            <option value="paxgusd">طلای جهانی (XAU / USD)</option>
+            <option value="btcusd">بیت‌کوین (BTC / USD)</option>
+            <option value="ethusd">اتریوم (ETH / USD)</option>
+            <option value="eurusd">یورو به دلار (EUR / USD)</option>
         </select>
 
         <label>تایم‌فریم:</label>
         <select id="timeframe" onchange="loadData()">
-            <option value="1m">1 دقیقه</option>
-            <option value="5m">5 دقیقه</option>
-            <option value="15m">15 دقیقه</option>
-            <option value="30m">30 دقیقه</option>
-            <option value="1h">1 ساعته</option>
-            <option value="1d">1 روزه</option>
+            <option value="60">1 دقیقه</option>
+            <option value="300">5 دقیقه</option>
+            <option value="900">15 دقیقه</option>
+            <option value="1800">30 دقیقه</option>
+            <option value="3600">1 ساعته</option>
+            <option value="14400">4 ساعته</option>
+            <option value="86400">1 روزه</option>
         </select>
 
         <button class="btn-fetch" onclick="loadData()">بروزرسانی داده‌ها</button>
@@ -73,13 +74,12 @@
                 <span>📋 دیتای ۵۰۰ کندل اخیر</span>
                 <button class="btn-copy" id="copyBtn" onclick="copyData()">📋 کپی تمام داده‌ها (Copy)</button>
             </div>
-            <textarea id="dataBox" readonly placeholder="در حال آماده‌سازی دیتای ۵۰۰ کندل..."></textarea>
+            <textarea id="dataBox" readonly placeholder="در حال دریافت داده‌ها..."></textarea>
         </div>
     </div>
 
     <script>
         let chart, candleSeries, liveTimer;
-        let activeFetcher = null;
 
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
@@ -94,9 +94,9 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // تبدیل ساعت به وقت محلی فوق‌العاده مرتب و استاندارد
-        function formatDateTime(timestampMs) {
-            const d = new Date(Number(timestampMs));
+        // ساعت و تاریخ محلی کاملاً منظم و ستون‌بندی شده
+        function formatDateTime(timestampSec) {
+            const d = new Date(Number(timestampSec) * 1000);
             const Y = d.getFullYear();
             const M = String(d.getMonth() + 1).padStart(2, '0');
             const D = String(d.getDate()).padStart(2, '0');
@@ -106,151 +106,83 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        // تایم‌اوت سخت‌گیرانه ۲.۵ ثانیه‌ای (هیچ اتصالی معطل نمی‌ماند)
-        function fetchFast(url, timeout = 2500) {
-            return Promise.race([
-                fetch(url).then(res => {
-                    if (!res.ok) throw new Error("HTTP " + res.status);
-                    return res.json();
-                }),
-                new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), timeout))
-            ]);
-        }
-
-        // سرور ۱: Bitget (سازگار کامل با آلمان)
-        async function fetchBitget(symKey, tf) {
-            const sym = symKey === 'GOLD' ? 'PAXGUSDT' : symKey + 'USDT';
-            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1h', '1d':'1day' };
-            const g = tfMap[tf] || '1min';
-            const url = `https://api.bitget.com/api/v2/spot/market/candles?symbol=${sym}&granularity=${g}&limit=500`;
-
-            const res = await fetchFast(url);
-            if (!res.data || !Array.isArray(res.data)) throw new Error("Bitget invalid");
-
-            return res.data.map(d => ({
-                timeSec: Math.floor(Number(d[0]) / 1000),
-                timeMs: Number(d[0]),
-                open: parseFloat(d[1]),
-                high: parseFloat(d[2]),
-                low: parseFloat(d[3]),
-                close: parseFloat(d[4]),
-                volume: parseFloat(d[5])
-            })).sort((a,b) => a.timeSec - b.timeSec);
-        }
-
-        // سرور ۲: KuCoin (پشتیبان معتبر جهانی)
-        async function fetchKuCoin(symKey, tf) {
-            const sym = symKey === 'GOLD' ? 'PAXG-USDT' : symKey + '-USDT';
-            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1hour', '1d':'1day' };
-            const g = tfMap[tf] || '1min';
-            const url = `https://api.kucoin.com/api/v1/market/candles?type=${g}&symbol=${sym}`;
-
-            const res = await fetchFast(url);
-            if (!res.data || !Array.isArray(res.data)) throw new Error("Kucoin invalid");
-
-            return res.data.slice(0, 500).map(d => ({
-                timeSec: parseInt(d[0]),
-                timeMs: parseInt(d[0]) * 1000,
-                open: parseFloat(d[1]),
-                close: parseFloat(d[2]),
-                high: parseFloat(d[3]),
-                low: parseFloat(d[4]),
-                volume: parseFloat(d[5])
-            })).sort((a,b) => a.timeSec - b.timeSec);
-        }
-
-        // سرور ۳: HTX / Huobi (پشتیبان بدون فیلتر)
-        async function fetchHuobi(symKey, tf) {
-            const sym = symKey === 'GOLD' ? 'paxgusdt' : (symKey + 'usdt').toLowerCase();
-            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'60min', '1d':'1day' };
-            const g = tfMap[tf] || '1min';
-            const url = `https://api.huobi.pro/market/history/kline?period=${g}&size=500&symbol=${sym}`;
-
-            const res = await fetchFast(url);
-            if (!res.data || !Array.isArray(res.data)) throw new Error("Huobi invalid");
-
-            return res.data.map(d => ({
-                timeSec: d.id,
-                timeMs: d.id * 1000,
-                open: parseFloat(d.open),
-                high: parseFloat(d.high),
-                low: parseFloat(d.low),
-                close: parseFloat(d.close),
-                volume: parseFloat(d.vol)
-            })).sort((a,b) => a.timeSec - b.timeSec);
-        }
-
         async function loadData() {
             if (liveTimer) clearInterval(liveTimer);
 
-            const symbol = document.getElementById('symbolSelect').value;
-            const tf = document.getElementById('timeframe').value;
+            const pair = document.getElementById('symbolSelect').value;
+            const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⚡ در حال دریافت سریع ۵۰۰ کندل از سرورهای آزاد...';
+            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل از سرور اروپایی Bitstamp...';
             status.style.color = '#f39c12';
 
             try {
-                // ارسال درخواست همزمان به هر ۳ سرور؛ هر کدام سریع‌تر بود برنده می‌شود
-                const { candles, fetcherName, fetcherFn } = await Promise.any([
-                    fetchBitget(symbol, tf).then(candles => ({ candles, fetcherName: 'Bitget', fetcherFn: fetchBitget })),
-                    fetchKuCoin(symbol, tf).then(candles => ({ candles, fetcherName: 'KuCoin', fetcherFn: fetchKuCoin })),
-                    fetchHuobi(symbol, tf).then(candles => ({ candles, fetcherName: 'Huobi', fetcherFn: fetchHuobi }))
-                ]);
+                // این سرور در اتحادیه اروپا قرار دارد و CORS آن کاملاً آزاد است
+                const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error("HTTP " + res.status);
 
-                // ۱. تنظیم چارت
-                const chartData = candles.map(c => ({
-                    time: c.timeSec,
-                    open: c.open,
-                    high: c.high,
-                    low: c.low,
-                    close: c.close
+                const json = await res.json();
+                if (!json.data || !json.data.ohlc || json.data.ohlc.length === 0) {
+                    throw new Error("داده‌ای یافت نشد");
+                }
+
+                const rawCandles = json.data.ohlc;
+
+                // ۱. تنظیم چارت بدون تاخیر
+                const chartData = rawCandles.map(c => ({
+                    time: parseInt(c.timestamp),
+                    open: parseFloat(c.open),
+                    high: parseFloat(c.high),
+                    low: parseFloat(c.low),
+                    close: parseFloat(c.close)
                 }));
                 candleSeries.setData(chartData);
 
-                // ۲. چیدمان ستونی و بی‌نقص برای کپی کردن
+                // ۲. چیدمان متن جدول به شکل بسیار منظم و دقیق برای کپی
                 let textLines = ["DateTime             | Open      | High      | Low       | Close     | Volume"];
                 textLines.push("--------------------------------------------------------------------------------");
 
-                candles.forEach(c => {
-                    const t = formatDateTime(c.timeMs);
-                    const o = c.open.toFixed(2).padStart(9);
-                    const h = c.high.toFixed(2).padStart(9);
-                    const l = c.low.toFixed(2).padStart(9);
-                    const cl = c.close.toFixed(2).padStart(9);
-                    const v = c.volume.toFixed(2).padStart(8);
+                rawCandles.forEach(c => {
+                    const t = formatDateTime(c.timestamp);
+                    const o = parseFloat(c.open).toFixed(2).padStart(9);
+                    const h = parseFloat(c.high).toFixed(2).padStart(9);
+                    const l = parseFloat(c.low).toFixed(2).padStart(9);
+                    const cl = parseFloat(c.close).toFixed(2).padStart(9);
+                    const v = parseFloat(c.volume).toFixed(2).padStart(8);
                     textLines.push(`${t} | ${o} | ${h} | ${l} | ${cl} | ${v}`);
                 });
 
                 document.getElementById('dataBox').value = textLines.join('\n');
-                status.innerText = `🟢 متصل شد به سرور ${fetcherName} (۵۰۰ کندل زنده و بدون تاخیر)`;
+                status.innerText = '🟢 متصل شد (۵۰۰ کندل زنده و بدون تاخیر)';
                 status.style.color = '#2ecc71';
 
-                // ۳. آپدیت کندل آخر برای حذف هرگونه تاخیر
-                activeFetcher = fetcherFn;
-                startLiveTicker(symbol, tf);
+                // ۳. آپدیت زنده کندل جاری هر ۲ ثانیه (رفع قطعی تاخیر ۲ کندلی)
+                startLiveEngine(pair, step);
 
             } catch (err) {
                 console.error(err);
-                status.innerText = '❌ خطا در اتصال به سرورها. لطفاً دوباره دکمه بروزرسانی را بزنید.';
+                status.innerText = '❌ خطا: ' + err.message;
                 status.style.color = '#e74c3c';
             }
         }
 
-        // بروزرسانی زنده آخرین کندل بازار بدون تاخیر
-        function startLiveTicker(symbol, tf) {
+        // سیستم آپدیت زنده کندل فعال بازار
+        function startLiveEngine(pair, step) {
             liveTimer = setInterval(async () => {
-                if (!activeFetcher) return;
                 try {
-                    const fresh = await activeFetcher(symbol, tf);
-                    if (fresh && fresh.length > 0) {
-                        const last = fresh[fresh.length - 1];
+                    const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=2`;
+                    const res = await fetch(url);
+                    if (res.ok) {
+                        const json = await res.json();
+                        const list = json.data.ohlc;
+                        const last = list[list.length - 1];
                         candleSeries.update({
-                            time: last.timeSec,
-                            open: last.open,
-                            high: last.high,
-                            low: last.low,
-                            close: last.close
+                            time: parseInt(last.timestamp),
+                            open: parseFloat(last.open),
+                            high: parseFloat(last.high),
+                            low: parseFloat(last.low),
+                            close: parseFloat(last.close)
                         });
                     }
                 } catch(e) {}
