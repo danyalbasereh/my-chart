@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده و کپی ۵۰۰ کندل (سرور اروپا/آلمان)</title>
+    <title>چارت زنده XAUUSD و ۵۰۰ کندل آخر</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -24,7 +24,6 @@
             cursor: pointer;
         }
         .btn-fetch { background-color: #2962ff; }
-        .btn-fetch:hover { background-color: #1e4bd8; }
         .btn-copy { background-color: #26a69a; font-weight: bold; }
         .btn-copy:hover { background-color: #2bbbad; }
         .main-container { display: flex; flex: 1; height: calc(100vh - 55px); }
@@ -47,11 +46,10 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="PAXGUSD">طلای جهانی (XAU / USD)</option>
-            <option value="XBTUSD">بیت‌کوین (BTC / USD)</option>
-            <option value="ETHUSD">اتریوم (ETH / USD)</option>
-            <option value="SOLUSD">سولانا (SOL / USD)</option>
-            <option value="EURUSD">یورو به دلار (EUR / USD)</option>
+            <option value="XAUUSDT">طلای جهانی واقعی (XAU / USD)</option>
+            <option value="BTCUSDT">بیت‌کوین (BTC / USDT)</option>
+            <option value="ETHUSDT">اتریوم (ETH / USDT)</option>
+            <option value="SOLUSDT">سولانا (SOL / USDT)</option>
         </select>
 
         <label>تایم‌فریم:</label>
@@ -61,11 +59,12 @@
             <option value="15">15 دقیقه</option>
             <option value="30">30 دقیقه</option>
             <option value="60">1 ساعته</option>
-            <option value="1440">1 روزه</option>
+            <option value="240">4 ساعته</option>
+            <option value="D">1 روزه</option>
         </select>
 
         <button class="btn-fetch" onclick="loadData()">بروزرسانی</button>
-        <div id="status">در حال بارگذاری اولیه...</div>
+        <div id="status">در حال راه‌اندازی...</div>
     </div>
 
     <div class="main-container">
@@ -95,9 +94,9 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // مرتب‌سازی فوق‌العاده خوانا و دقیق ساعت و تاریخ
-        function formatReadableTime(epochSec) {
-            const d = new Date(epochSec * 1000);
+        // ساعت محلی خوانا و کاملاً منظم
+        function formatReadableTime(epochMs) {
+            const d = new Date(Number(epochMs));
             const Y = d.getFullYear();
             const M = String(d.getMonth() + 1).padStart(2, '0');
             const D = String(d.getDate()).padStart(2, '0');
@@ -107,15 +106,25 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        async function fetchKrakenCandles(pair, interval) {
-            const url = `https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${interval}`;
-            const res = await fetch(url);
-            if (!res.ok) throw new Error("HTTP Error " + res.status);
-            const json = await res.json();
-            if (json.error && json.error.length > 0) throw new Error(json.error.join(', '));
-            
-            const keys = Object.keys(json.result).filter(k => k !== 'last');
-            return json.result[keys[0]];
+        // تابع دریافت دیتا مجهز به ضد فیلتر و دور زننده خطای CORS
+        async function fetchSmart(url) {
+            // روش اول: اتصال مستقیم
+            try {
+                const r = await fetch(url);
+                if (r.ok) return await r.json();
+            } catch(e) {}
+
+            // روش دوم: عبور از سرور ضد تحریم ۱
+            try {
+                const proxy1 = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+                const r = await fetch(proxy1);
+                if (r.ok) return await r.json();
+            } catch(e) {}
+
+            // روش سوم: عبور از سرور ضد تحریم ۲
+            const proxy2 = `https://corsproxy.io/?${encodeURIComponent(url)}`;
+            const r2 = await fetch(proxy2);
+            return await r2.json();
         }
 
         async function loadData() {
@@ -125,36 +134,41 @@
             const interval = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت داده‌های زنده...';
+            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل بدون فیلتر...';
             status.style.color = '#f39c12';
 
             try {
-                const rawCandles = await fetchKrakenCandles(symbol, interval);
-                
-                // انتخاب دقیقاً ۵۰۰ کندل آخر
-                const last500 = rawCandles.slice(-500);
+                const apiUrl = `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${interval}&limit=500`;
+                const data = await fetchSmart(apiUrl);
 
-                // ۱. تزریق دیتا به چارت
-                const chartData = last500.map(c => ({
-                    time: c[0],
-                    open: parseFloat(c[1]),
-                    high: parseFloat(c[2]),
-                    low: parseFloat(c[3]),
-                    close: parseFloat(c[4])
+                if (!data.result || !data.result.list || data.result.list.length === 0) {
+                    throw new Error("داده‌ای یافت نشد");
+                }
+
+                // بای‌بیت داده‌ها را از جدید به قدیم می‌دهد، پس برعکس می‌کنیم
+                const rawList = data.result.list.slice().reverse();
+
+                // ۱. انتقال به چارت
+                const chartData = rawList.map(item => ({
+                    time: Math.floor(Number(item[0]) / 1000),
+                    open: parseFloat(item[1]),
+                    high: parseFloat(item[2]),
+                    low: parseFloat(item[3]),
+                    close: parseFloat(item[4])
                 }));
                 candleSeries.setData(chartData);
 
-                // ۲. چیدمان متنی بسیار تمیز برای کپی کردن
+                // ۲. چیدمان متن جدول برای کپی
                 let text = "Date Time            | Open       | High       | Low        | Close      | Volume\n";
                 text += "------------------------------------------------------------------------------------\n";
 
-                last500.forEach(c => {
-                    const timeStr = formatReadableTime(c[0]);
-                    const o = parseFloat(c[1]).toFixed(2).padEnd(10);
-                    const h = parseFloat(c[2]).toFixed(2).padEnd(10);
-                    const l = parseFloat(c[3]).toFixed(2).padEnd(10);
-                    const cl = parseFloat(c[4]).toFixed(2).padEnd(10);
-                    const v = parseFloat(c[6]).toFixed(2);
+                rawList.forEach(item => {
+                    const timeStr = formatReadableTime(item[0]);
+                    const o = parseFloat(item[1]).toFixed(2).padEnd(10);
+                    const h = parseFloat(item[2]).toFixed(2).padEnd(10);
+                    const l = parseFloat(item[3]).toFixed(2).padEnd(10);
+                    const cl = parseFloat(item[4]).toFixed(2).padEnd(10);
+                    const v = parseFloat(item[5]).toFixed(2);
                     text += `${timeStr} | ${o} | ${h} | ${l} | ${cl} | ${v}\n`;
                 });
 
@@ -162,29 +176,32 @@
                 status.innerText = '🟢 متصل شد (۵۰۰ کندل زنده و بدون تاخیر)';
                 status.style.color = '#2ecc71';
 
-                // ۳. فعال کردن موتور آپدیت زنده (هر ۲ ثانیه بدون تاخیر کندل آخر را آپدیت می‌کند)
+                // ۳. فعال‌سازی آپدیت زنده تیک به تیک
                 startLiveEngine(symbol, interval);
 
             } catch (err) {
                 console.error(err);
-                status.innerText = '❌ خطا در دریافت اطلاعات. لطفا دوباره تست کنید.';
+                status.innerText = '❌ خطا در ارتباط. لطفاً مجدداً دکمه بروزرسانی را بزنید.';
                 status.style.color = '#e74c3c';
             }
         }
 
-        // سیستم آپدیت زنده بدون تاخیر (جایگزین قطعی وب‌سوکت)
+        // موتور آپدیت زنده (کندل جاری را هر ۲ ثانیه بروزرسانی می‌کند - بدون ۲ کندل تاخیر)
         function startLiveEngine(symbol, interval) {
             liveTimer = setInterval(async () => {
                 try {
-                    const candles = await fetchKrakenCandles(symbol, interval);
-                    const last = candles[candles.length - 1];
-                    candleSeries.update({
-                        time: last[0],
-                        open: parseFloat(last[1]),
-                        high: parseFloat(last[2]),
-                        low: parseFloat(last[3]),
-                        close: parseFloat(last[4])
-                    });
+                    const apiUrl = `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${interval}&limit=1`;
+                    const res = await fetchSmart(apiUrl);
+                    if (res.result && res.result.list && res.result.list.length > 0) {
+                        const last = res.result.list[0];
+                        candleSeries.update({
+                            time: Math.floor(Number(last[0]) / 1000),
+                            open: parseFloat(last[1]),
+                            high: parseFloat(last[2]),
+                            low: parseFloat(last[3]),
+                            close: parseFloat(last[4])
+                        });
+                    }
                 } catch(e) {}
             }, 2000);
         }
