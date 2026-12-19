@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت طلا (XAUUSD) - دیتای زنده و ۵۰۰ کندل</title>
+    <title>چارت زنده طلا و ۵۰۰ کندل (بدون تاخیر)</title>
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -46,10 +46,10 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="XAUUSDT">طلای جهانی واقعی (XAU / USD)</option>
-            <option value="BTCUSDT">بیت‌کوین (BTC / USDT)</option>
-            <option value="ETHUSDT">اتریوم (ETH / USDT)</option>
-            <option value="SOLUSDT">سولانا (SOL / USDT)</option>
+            <option value="GOLD">طلای جهانی واقعی (XAU / USD)</option>
+            <option value="BTC">بیت‌کوین (BTC / USDT)</option>
+            <option value="ETH">اتریوم (ETH / USDT)</option>
+            <option value="SOL">سولانا (SOL / USDT)</option>
         </select>
 
         <label>تایم‌فریم:</label>
@@ -59,7 +59,6 @@
             <option value="15m">15 دقیقه</option>
             <option value="30m">30 دقیقه</option>
             <option value="1h">1 ساعته</option>
-            <option value="4h">4 ساعته</option>
             <option value="1d">1 روزه</option>
         </select>
 
@@ -80,7 +79,7 @@
 
     <script>
         let chart, candleSeries, liveTimer;
-        let activeServerIndex = 0;
+        let activeFetcher = null;
 
         const chartContainer = document.getElementById('chart-container');
         chart = LightweightCharts.createChart(chartContainer, {
@@ -95,7 +94,7 @@
             wickUpColor: '#26a69a', wickDownColor: '#ef5350',
         });
 
-        // تبدیل و چیدمان ساعت محلی با فرمت کامپیوتر بدون بهم‌ریختگی
+        // تبدیل ساعت به وقت محلی فوق‌العاده مرتب و استاندارد
         function formatDateTime(timestampMs) {
             const d = new Date(Number(timestampMs));
             const Y = d.getFullYear();
@@ -107,156 +106,145 @@
             return `${Y}-${M}-${D} ${h}:${m}:${s}`;
         }
 
-        // تابع دریافت دیتا با تایم‌اوت هوشمند ۴ ثانیه‌ای (برای جلوگیری از گیر کردن)
-        async function fetchWithTimeout(url, ms = 4000) {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), ms);
-            try {
-                const res = await fetch(url, { signal: controller.signal });
-                clearTimeout(timer);
-                if (!res.ok) throw new Error("خطای سرور: " + res.status);
-                return await res.json();
-            } catch(err) {
-                clearTimeout(timer);
-                throw err;
-            }
+        // تایم‌اوت سخت‌گیرانه ۲.۵ ثانیه‌ای (هیچ اتصالی معطل نمی‌ماند)
+        function fetchFast(url, timeout = 2500) {
+            return Promise.race([
+                fetch(url).then(res => {
+                    if (!res.ok) throw new Error("HTTP " + res.status);
+                    return res.json();
+                }),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), timeout))
+            ]);
         }
 
-        // سرور ۱: صرافی Bybit (دیتای مستقیم طلا XAUUSDT)
-        async function getFromBybit(symbol, interval) {
-            const tfMap = { '1m':'1', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '4h':'240', '1d':'D' };
-            const tf = tfMap[interval] || '1';
-            const url = `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${tf}&limit=500`;
-            
-            const json = await fetchWithTimeout(url, 4000);
-            if (json.retCode !== 0 || !json.result || !json.result.list) throw new Error("Bybit error");
+        // سرور ۱: Bitget (سازگار کامل با آلمان)
+        async function fetchBitget(symKey, tf) {
+            const sym = symKey === 'GOLD' ? 'PAXGUSDT' : symKey + 'USDT';
+            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1h', '1d':'1day' };
+            const g = tfMap[tf] || '1min';
+            const url = `https://api.bitget.com/api/v2/spot/market/candles?symbol=${sym}&granularity=${g}&limit=500`;
 
-            return json.result.list.slice().reverse().map(item => ({
-                timeSec: Math.floor(Number(item[0]) / 1000),
-                timeMs: Number(item[0]),
-                open: parseFloat(item[1]),
-                high: parseFloat(item[2]),
-                low: parseFloat(item[3]),
-                close: parseFloat(item[4]),
-                volume: parseFloat(item[5])
-            }));
+            const res = await fetchFast(url);
+            if (!res.data || !Array.isArray(res.data)) throw new Error("Bitget invalid");
+
+            return res.data.map(d => ({
+                timeSec: Math.floor(Number(d[0]) / 1000),
+                timeMs: Number(d[0]),
+                open: parseFloat(d[1]),
+                high: parseFloat(d[2]),
+                low: parseFloat(d[3]),
+                close: parseFloat(d[4]),
+                volume: parseFloat(d[5])
+            })).sort((a,b) => a.timeSec - b.timeSec);
         }
 
-        // سرور ۲: سرور عمومی Binance Vision (پشتیبان)
-        async function getFromBinance(symbol, interval) {
-            const sym = (symbol === 'XAUUSDT') ? 'PAXGUSDT' : symbol;
-            const url = `https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${interval}&limit=500`;
-            
-            const list = await fetchWithTimeout(url, 4000);
-            if (!Array.isArray(list)) throw new Error("Binance error");
+        // سرور ۲: KuCoin (پشتیبان معتبر جهانی)
+        async function fetchKuCoin(symKey, tf) {
+            const sym = symKey === 'GOLD' ? 'PAXG-USDT' : symKey + '-USDT';
+            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1hour', '1d':'1day' };
+            const g = tfMap[tf] || '1min';
+            const url = `https://api.kucoin.com/api/v1/market/candles?type=${g}&symbol=${sym}`;
 
-            return list.map(item => ({
-                timeSec: Math.floor(Number(item[0]) / 1000),
-                timeMs: Number(item[0]),
-                open: parseFloat(item[1]),
-                high: parseFloat(item[2]),
-                low: parseFloat(item[3]),
-                close: parseFloat(item[4]),
-                volume: parseFloat(item[5])
-            }));
+            const res = await fetchFast(url);
+            if (!res.data || !Array.isArray(res.data)) throw new Error("Kucoin invalid");
+
+            return res.data.slice(0, 500).map(d => ({
+                timeSec: parseInt(d[0]),
+                timeMs: parseInt(d[0]) * 1000,
+                open: parseFloat(d[1]),
+                close: parseFloat(d[2]),
+                high: parseFloat(d[3]),
+                low: parseFloat(d[4]),
+                volume: parseFloat(d[5])
+            })).sort((a,b) => a.timeSec - b.timeSec);
         }
 
-        // سرور ۳: صرافی CoinEx (پشتیبان دوم بدون فیلتر)
-        async function getFromCoinEx(symbol, interval) {
-            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'1hour', '4h':'4hour', '1d':'1day' };
-            const tf = tfMap[interval] || '1min';
-            const sym = (symbol === 'XAUUSDT') ? 'PAXGUSDT' : symbol;
-            const url = `https://api.coinex.com/v2/spot/kline?market=${sym}&period=${tf}&limit=500`;
+        // سرور ۳: HTX / Huobi (پشتیبان بدون فیلتر)
+        async function fetchHuobi(symKey, tf) {
+            const sym = symKey === 'GOLD' ? 'paxgusdt' : (symKey + 'usdt').toLowerCase();
+            const tfMap = { '1m':'1min', '5m':'5min', '15m':'15min', '30m':'30min', '1h':'60min', '1d':'1day' };
+            const g = tfMap[tf] || '1min';
+            const url = `https://api.huobi.pro/market/history/kline?period=${g}&size=500&symbol=${sym}`;
 
-            const json = await fetchWithTimeout(url, 4000);
-            if (json.code !== 0 || !json.data) throw new Error("CoinEx error");
+            const res = await fetchFast(url);
+            if (!res.data || !Array.isArray(res.data)) throw new Error("Huobi invalid");
 
-            return json.data.map(item => ({
-                timeSec: Math.floor(Number(item.created_at) / 1000),
-                timeMs: Number(item.created_at),
-                open: parseFloat(item.open),
-                high: parseFloat(item.high),
-                low: parseFloat(item.low),
-                close: parseFloat(item.close),
-                volume: parseFloat(item.volume)
-            }));
+            return res.data.map(d => ({
+                timeSec: d.id,
+                timeMs: d.id * 1000,
+                open: parseFloat(d.open),
+                high: parseFloat(d.high),
+                low: parseFloat(d.low),
+                close: parseFloat(d.close),
+                volume: parseFloat(d.vol)
+            })).sort((a,b) => a.timeSec - b.timeSec);
         }
 
         async function loadData() {
             if (liveTimer) clearInterval(liveTimer);
 
             const symbol = document.getElementById('symbolSelect').value;
-            const interval = document.getElementById('timeframe').value;
+            const tf = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            const servers = [
-                { name: 'بای‌بیت (XAUUSDT)', fn: getFromBybit },
-                { name: 'بایننس عمومی', fn: getFromBinance },
-                { name: 'کوین‌اکس', fn: getFromCoinEx }
-            ];
+            status.innerText = '⚡ در حال دریافت سریع ۵۰۰ کندل از سرورهای آزاد...';
+            status.style.color = '#f39c12';
 
-            let candles = null;
-            let successServerName = '';
+            try {
+                // ارسال درخواست همزمان به هر ۳ سرور؛ هر کدام سریع‌تر بود برنده می‌شود
+                const { candles, fetcherName, fetcherFn } = await Promise.any([
+                    fetchBitget(symbol, tf).then(candles => ({ candles, fetcherName: 'Bitget', fetcherFn: fetchBitget })),
+                    fetchKuCoin(symbol, tf).then(candles => ({ candles, fetcherName: 'KuCoin', fetcherFn: fetchKuCoin })),
+                    fetchHuobi(symbol, tf).then(candles => ({ candles, fetcherName: 'Huobi', fetcherFn: fetchHuobi }))
+                ]);
 
-            for (let i = 0; i < servers.length; i++) {
-                try {
-                    status.innerText = `⏳ در حال تست اتصال به سرور ${i + 1} (${servers[i].name})...`;
-                    status.style.color = '#f39c12';
-                    candles = await servers[i].fn(symbol, interval);
-                    if (candles && candles.length > 0) {
-                        activeServerIndex = i;
-                        successServerName = servers[i].name;
-                        break;
-                    }
-                } catch(e) {
-                    console.warn(`سرور ${servers[i].name} پاسخ نداد، تست بعدی...`);
-                }
-            }
+                // ۱. تنظیم چارت
+                const chartData = candles.map(c => ({
+                    time: c.timeSec,
+                    open: c.open,
+                    high: c.high,
+                    low: c.low,
+                    close: c.close
+                }));
+                candleSeries.setData(chartData);
 
-            if (!candles) {
-                status.innerText = '❌ ارتباط با سرورها برقرار نشد. لطفاً چند ثانیه دیگر روی دکمه بروزرسانی بزنید.';
+                // ۲. چیدمان ستونی و بی‌نقص برای کپی کردن
+                let textLines = ["DateTime             | Open      | High      | Low       | Close     | Volume"];
+                textLines.push("--------------------------------------------------------------------------------");
+
+                candles.forEach(c => {
+                    const t = formatDateTime(c.timeMs);
+                    const o = c.open.toFixed(2).padStart(9);
+                    const h = c.high.toFixed(2).padStart(9);
+                    const l = c.low.toFixed(2).padStart(9);
+                    const cl = c.close.toFixed(2).padStart(9);
+                    const v = c.volume.toFixed(2).padStart(8);
+                    textLines.push(`${t} | ${o} | ${h} | ${l} | ${cl} | ${v}`);
+                });
+
+                document.getElementById('dataBox').value = textLines.join('\n');
+                status.innerText = `🟢 متصل شد به سرور ${fetcherName} (۵۰۰ کندل زنده و بدون تاخیر)`;
+                status.style.color = '#2ecc71';
+
+                // ۳. آپدیت کندل آخر برای حذف هرگونه تاخیر
+                activeFetcher = fetcherFn;
+                startLiveTicker(symbol, tf);
+
+            } catch (err) {
+                console.error(err);
+                status.innerText = '❌ خطا در اتصال به سرورها. لطفاً دوباره دکمه بروزرسانی را بزنید.';
                 status.style.color = '#e74c3c';
-                return;
             }
-
-            // ۱. انتقال کامل ۵۰۰ کندل به چارت
-            const chartData = candles.map(c => ({
-                time: c.timeSec,
-                open: c.open,
-                high: c.high,
-                low: c.low,
-                close: c.close
-            }));
-            candleSeries.setData(chartData);
-
-            // ۲. مرتب‌سازی متن با ستون‌های منظم و دقیق برای کپی
-            let textLines = ["DateTime             | Open      | High      | Low       | Close     | Volume"];
-            textLines.push("--------------------------------------------------------------------------------");
-
-            candles.forEach(c => {
-                const t = formatDateTime(c.timeMs);
-                const o = c.open.toFixed(2).padStart(9);
-                const h = c.high.toFixed(2).padStart(9);
-                const l = c.low.toFixed(2).padStart(9);
-                const cl = c.close.toFixed(2).padStart(9);
-                const v = c.volume.toFixed(2).padStart(8);
-                textLines.push(`${t} | ${o} | ${h} | ${l} | ${cl} | ${v}`);
-            });
-
-            document.getElementById('dataBox').value = textLines.join('\n');
-            status.innerText = `🟢 متصل شد به ${successServerName} (۵۰۰ کندل زنده و بدون تاخیر)`;
-            status.style.color = '#2ecc71';
-
-            // ۳. آپدیت ثانیه‌ای کندل آخر برای حذف ۲ کندل تاخیر
-            startLiveTicker(symbol, interval, servers[activeServerIndex].fn);
         }
 
-        function startLiveTicker(symbol, interval, fetchFn) {
+        // بروزرسانی زنده آخرین کندل بازار بدون تاخیر
+        function startLiveTicker(symbol, tf) {
             liveTimer = setInterval(async () => {
+                if (!activeFetcher) return;
                 try {
-                    const freshCandles = await fetchFn(symbol, interval);
-                    if (freshCandles && freshCandles.length > 0) {
-                        const last = freshCandles[freshCandles.length - 1];
+                    const fresh = await activeFetcher(symbol, tf);
+                    if (fresh && fresh.length > 0) {
+                        const last = fresh[fresh.length - 1];
                         candleSeries.update({
                             time: last.timeSec,
                             open: last.open,
