@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده طلا و ۵۰۰ کندل (سرور اروپایی Bitstamp)</title>
-    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <title>چارت زنده طلا و ۵۰۰ کندل (بدون تاخیر)</title>
+    <!-- استفاده از نسخه پایدار و تضمینی کتابخانه چارت -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -79,22 +80,36 @@
     </div>
 
     <script>
-        let chart, candleSeries, liveTimer;
+        let chart = null;
+        let candleSeries = null;
+        let liveTimer = null;
 
-        const chartContainer = document.getElementById('chart-container');
-        chart = LightweightCharts.createChart(chartContainer, {
-            layout: { background: { color: '#131722' }, textColor: '#d1d4dc' },
-            grid: { vertLines: { color: '#242732' }, horzLines: { color: '#242732' } },
-            timeScale: { timeVisible: true, secondsVisible: false }
-        });
+        // تابع ساخت مطمئن چارت
+        function initChart() {
+            const container = document.getElementById('chart-container');
+            chart = LightweightCharts.createChart(container, {
+                layout: { background: { color: '#131722' }, textColor: '#d1d4dc' },
+                grid: { vertLines: { color: '#242732' }, horzLines: { color: '#242732' } },
+                timeScale: { timeVisible: true, secondsVisible: false }
+            });
 
-        candleSeries = chart.addCandlestickSeries({
-            upColor: '#26a69a', downColor: '#ef5350',
-            borderVisible: false,
-            wickUpColor: '#26a69a', wickDownColor: '#ef5350',
-        });
+            // سازگاری کامل با تمام نسخه‌های تریدینگ‌ویو
+            if (typeof chart.addCandlestickSeries === 'function') {
+                candleSeries = chart.addCandlestickSeries({
+                    upColor: '#26a69a', downColor: '#ef5350',
+                    borderVisible: false,
+                    wickUpColor: '#26a69a', wickDownColor: '#ef5350'
+                });
+            } else if (typeof chart.addSeries === 'function') {
+                candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+                    upColor: '#26a69a', downColor: '#ef5350',
+                    borderVisible: false,
+                    wickUpColor: '#26a69a', wickDownColor: '#ef5350'
+                });
+            }
+        }
 
-        // ساعت و تاریخ محلی کاملاً منظم و ستون‌بندی شده
+        // تاریخ و ساعت محلی کاملاً منظم و ستون‌بندی شده
         function formatDateTime(timestampSec) {
             const d = new Date(Number(timestampSec) * 1000);
             const Y = d.getFullYear();
@@ -113,11 +128,10 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل از سرور اروپایی Bitstamp...';
+            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
             status.style.color = '#f39c12';
 
             try {
-                // این سرور در اتحادیه اروپا قرار دارد و CORS آن کاملاً آزاد است
                 const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
                 const res = await fetch(url);
                 if (!res.ok) throw new Error("HTTP " + res.status);
@@ -137,7 +151,10 @@
                     low: parseFloat(c.low),
                     close: parseFloat(c.close)
                 }));
-                candleSeries.setData(chartData);
+
+                if (candleSeries) {
+                    candleSeries.setData(chartData);
+                }
 
                 // ۲. چیدمان متن جدول به شکل بسیار منظم و دقیق برای کپی
                 let textLines = ["DateTime             | Open      | High      | Low       | Close     | Volume"];
@@ -167,7 +184,7 @@
             }
         }
 
-        // سیستم آپدیت زنده کندل فعال بازار
+        // سیستم آپدیت زنده کندل جاری بازار
         function startLiveEngine(pair, step) {
             liveTimer = setInterval(async () => {
                 try {
@@ -177,13 +194,15 @@
                         const json = await res.json();
                         const list = json.data.ohlc;
                         const last = list[list.length - 1];
-                        candleSeries.update({
-                            time: parseInt(last.timestamp),
-                            open: parseFloat(last.open),
-                            high: parseFloat(last.high),
-                            low: parseFloat(last.low),
-                            close: parseFloat(last.close)
-                        });
+                        if (candleSeries) {
+                            candleSeries.update({
+                                time: parseInt(last.timestamp),
+                                open: parseFloat(last.open),
+                                high: parseFloat(last.high),
+                                low: parseFloat(last.low),
+                                close: parseFloat(last.close)
+                            });
+                        }
                     }
                 } catch(e) {}
             }, 2000);
@@ -204,11 +223,18 @@
             });
         }
 
-        window.addEventListener('resize', () => {
-            chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
+        // شروع به کار برنامه
+        window.addEventListener('load', () => {
+            initChart();
+            loadData();
         });
 
-        loadData();
+        window.addEventListener('resize', () => {
+            if (chart) {
+                const container = document.getElementById('chart-container');
+                chart.resize(container.clientWidth, container.clientHeight);
+            }
+        });
     </script>
 </body>
 </html>
