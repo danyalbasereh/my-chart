@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تریدر AI حرفه‌ای XAUUSD + کریپتو</title>
+    <title>تریدر AI حرفه‌ای XAUUSD + سطوح چارت و نقدینگی</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -14,7 +14,7 @@
         .btn-ai{background:#9c27b0;font-weight:bold;} .btn-copy{background:#26a69a;}
         .offset-ctrl{display:flex;align-items:center;gap:4px;background:#131722;padding:2px 6px;border-radius:4px;border:1px solid #363c4e;}
         .main-container{display:flex;flex:1;height:calc(100vh - 50px);}
-        #chart-container{flex:2;height:100%;border-left:1px solid #2a2e39;}
+        #chart-container{flex:2;height:100%;border-left:1px solid #2a2e39;position:relative;}
         .side-panel{flex:1.2;display:flex;flex-direction:column;background:#181b24;padding:10px;min-width:380px;gap:10px;overflow-y:auto;}
         .ai-card{background:#1e222d;border:1px solid #363c4e;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:8px;}
         .ai-title{font-weight:bold;color:#e1bee7;display:flex;justify-content:space-between;}
@@ -22,6 +22,7 @@
         #aiOutput{background:#0f1117;color:#f1f8e9;border:1px solid #2a2e39;border-radius:4px;padding:10px;font-size:12px;line-height:1.7;min-height:200px;max-height:350px;overflow-y:auto;white-space:pre-wrap;}
         textarea.data-box{flex:1;background:#0f1117;color:#00e676;border:1px solid #2a2e39;border-radius:4px;padding:8px;font-family:monospace;font-size:10px;resize:none;direction:ltr;white-space:pre;min-height:120px;}
         #status{font-size:12px;margin-right:auto;font-weight:bold;}
+        .chart-legend{position:absolute;top:10px;left:10px;background:rgba(30,34,45,0.85);border:1px solid #363c4e;padding:6px 10px;border-radius:4px;font-size:11px;z-index:2;display:flex;gap:10px;pointer-events:none;}
     </style>
 </head>
 <body>
@@ -53,7 +54,15 @@
         <div id="status">در حال اتصال...</div>
     </div>
     <div class="main-container">
-        <div id="chart-container"></div>
+        <div id="chart-container">
+            <div class="chart-legend">
+                <span style="color:#f1c40f;">💧 Liquidity</span>
+                <span style="color:#3498db;">🛡️ Support</span>
+                <span style="color:#e67e22;">🧱 Resistance</span>
+                <span style="color:#00e676;">💰 TP / Entry</span>
+                <span style="color:#ef5350;">🛑 SL</span>
+            </div>
+        </div>
         <div class="side-panel">
             <div class="ai-card">
                 <div class="ai-title"><span>🧠 تریدر AI (بعد هر کندل)</span><span id="aiStatus" style="font-size:11px;color:#aaa;">آماده</span></div>
@@ -63,7 +72,7 @@
                     <button onclick="saveCustomPrompt()" style="font-size:11px;">💾 ذخیره پرامپت</button>
                     <button onclick="resetPrompt()" style="font-size:11px;">↩️ برگشت به پیش‌فرض</button>
                 </div>
-                <div id="aiOutput">کلید Gemini را بالا وارد کنید. بعد از هر کندل، 60 کندل آخر به صورت CSV برای AI فرستاده می‌شود.</div>
+                <div id="aiOutput">کلید Gemini را بالا وارد کنید. بعد از هر کندل، 60 کندل آخر تحلیل شده و خطوط سطوح و نقدینگی روی چارت رسم می‌شوند.</div>
                 <div style="font-size:10px;color:#888;">⚠️ تحلیل صرفاً آموزشی است و توصیه مالی نیست.</div>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -78,6 +87,7 @@ let chart, candleSeries, liveTimer;
 let globalCandles = [];
 let lastClosedCandleTime = null;
 let chartMarkers = [];
+let activePriceLines = []; // ذخیره خطوط سطوح چارت
 let goldAutoOffset = 0;
 let goldUserFineTune = parseFloat(localStorage.getItem('gold_user_offset') || '0.0');
 
@@ -246,6 +256,7 @@ async function loadData(){
     globalCandles=candles;
     candleSeries.setData(candles.map(c=>({time:c.timestamp,open:c.open,high:c.high,low:c.low,close:c.close})));
     chartMarkers=[];candleSeries.setMarkers([]);
+    clearPriceLines();
     lastClosedCandleTime=candles[candles.length-1].timestamp;
     renderDataBox();
     status.innerText='🟢 متصل و زنده';status.style.color='#2ecc71';
@@ -287,7 +298,7 @@ function startLiveLoop(symbol,step){
   },2000);
 }
 
-// تابع تست یک مدل اختصاصی روی هر دو نسخه API
+// تابع تست مدل
 async function testSingleModel(modelFullName, apiKey, textPrompt) {
   const cleanName = modelFullName.startsWith('models/') ? modelFullName : `models/${modelFullName}`;
   const endpoints = [
@@ -315,9 +326,8 @@ async function testSingleModel(modelFullName, apiKey, textPrompt) {
   throw new Error(err || "خطا در برقراری ارتباط");
 }
 
-// سیستم انتخاب هوشمند و قطعی مدل‌های متنی فعال
+// سیستم انتخاب خودکار مدل‌های متنی
 async function callGeminiApi(apiKey, textPrompt) {
-  // ۱. اگر قبلاً مدلی با موفقیت تست شده، از همان استفاده کن
   const cachedModel = localStorage.getItem('gemini_working_model');
   if (cachedModel) {
     try {
@@ -328,14 +338,11 @@ async function callGeminiApi(apiKey, textPrompt) {
   }
 
   let validCandidates = [];
-
-  // ۲. استعلام زنده مدل‌های فعال اکانت شما از سرور گوگل
   try {
     const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
     if (listRes.ok) {
       const listData = await listRes.json();
       if (listData.models && Array.isArray(listData.models)) {
-        // فیلتر کردن تمام مدل‌های نامربوط (صدا، ویس، پیش‌نمایش آزمایشی، تصویر)
         validCandidates = listData.models.filter(m => {
           const name = m.name.toLowerCase();
           const methods = m.supportedGenerationMethods || [];
@@ -345,10 +352,9 @@ async function callGeminiApi(apiKey, textPrompt) {
                  !name.includes('embed') &&
                  !name.includes('image') &&
                  !name.includes('aqa') &&
-                 !name.includes('2.5-flash'); // حذف مدل آزمایشی منقضی شده
+                 !name.includes('2.5-flash');
         }).map(m => m.name);
 
-        // مرتب‌سازی بر اساس قدرت و سرعت: اولویت با 2.0-flash و 1.5-flash
         validCandidates.sort((a, b) => {
           const priority = (name) => {
             if (name.includes('2.0-flash')) return 1;
@@ -363,31 +369,158 @@ async function callGeminiApi(apiKey, textPrompt) {
     }
   } catch(e) {}
 
-  // ۳. در صورتی که به هر دلیلی لیست استعلام نشد، از لیست مطمئن زیر تست شود
   if (validCandidates.length === 0) {
     validCandidates = [
       'models/gemini-2.0-flash',
       'models/gemini-2.0-flash-exp',
       'models/gemini-1.5-flash-latest',
       'models/gemini-1.5-flash-002',
-      'models/gemini-1.5-flash-001',
       'models/gemini-1.5-flash'
     ];
   }
 
-  // ۴. تست مدل‌ها تا رسیدن به اولین پاسخ موفق
   let lastErrorMsg = "";
   for (let model of validCandidates) {
     try {
       const responseText = await testSingleModel(model, apiKey, textPrompt);
-      localStorage.setItem('gemini_working_model', model); // ذخیره مدل برنده
+      localStorage.setItem('gemini_working_model', model);
       return responseText;
     } catch(err) {
       lastErrorMsg = err.message;
     }
   }
 
-  throw new Error(lastErrorMsg || "هیچ‌کدام از مدل‌های فعال پاسخ ندادند.");
+  throw new Error(lastErrorMsg || "هیچ‌کدام از مدل‌های متنی پاسخ ندادند.");
+}
+
+// پاک کردن خطوط قبلی چارت
+function clearPriceLines() {
+  if (activePriceLines && candleSeries) {
+    activePriceLines.forEach(line => {
+      try { candleSeries.removePriceLine(line); } catch(e){}
+    });
+    activePriceLines = [];
+  }
+}
+
+// رسم خطوط سطوح و نقدینگی روی چارت
+function drawChartLevels(text) {
+  clearPriceLines();
+  if (!candleSeries) return;
+
+  try {
+    // استخراج بخش JSON از انتهای پاسخ
+    const match = text.match(/\[CHART_LEVELS:\s*(\{.*?\})\s*\]/s);
+    let levels = null;
+
+    if (match && match[1]) {
+      levels = JSON.parse(match[1]);
+    } else {
+      // استخراج هوشمند در صورت عدم ارسال JSON
+      levels = { liquidity: [], support: [], resistance: [] };
+      const lines = text.split('\n');
+      lines.forEach(l => {
+        if (l.includes('Entry:')) levels.entry = parseFloat(l.replace(/[^0-9.]/g, ''));
+        if (l.includes('Stop Loss:')) levels.sl = parseFloat(l.replace(/[^0-9.]/g, ''));
+        if (l.includes('TP1:') || l.includes('Best Target:')) levels.tp = parseFloat(l.replace(/[^0-9.]/g, ''));
+      });
+    }
+
+    if (!levels) return;
+
+    // ۱. رسم خطوط نقدینگی (Liquidity) - زرد چین‌چین
+    if (levels.liquidity && Array.isArray(levels.liquidity)) {
+      levels.liquidity.forEach((price, idx) => {
+        if (price && !isNaN(price)) {
+          const line = candleSeries.createPriceLine({
+            price: parseFloat(price),
+            color: '#f1c40f',
+            lineWidth: 2,
+            lineStyle: LightweightCharts.LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: `💧 Liquidity ${idx+1}`
+          });
+          activePriceLines.push(line);
+        }
+      });
+    }
+
+    // ۲. رسم خطوط حمایت (Support) - آبی
+    if (levels.support && Array.isArray(levels.support)) {
+      levels.support.forEach((price, idx) => {
+        if (price && !isNaN(price)) {
+          const line = candleSeries.createPriceLine({
+            price: parseFloat(price),
+            color: '#3498db',
+            lineWidth: 2,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: `🛡️ Support ${idx+1}`
+          });
+          activePriceLines.push(line);
+        }
+      });
+    }
+
+    // ۳. رسم خطوط مقاومت (Resistance) - نارنجی
+    if (levels.resistance && Array.isArray(levels.resistance)) {
+      levels.resistance.forEach((price, idx) => {
+        if (price && !isNaN(price)) {
+          const line = candleSeries.createPriceLine({
+            price: parseFloat(price),
+            color: '#e67e22',
+            lineWidth: 2,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: `🧱 Resistance ${idx+1}`
+          });
+          activePriceLines.push(line);
+        }
+      });
+    }
+
+    // ۴. رسم خط نقطه ورود (Entry) - آبی پررنگ
+    if (levels.entry && !isNaN(levels.entry)) {
+      const line = candleSeries.createPriceLine({
+        price: parseFloat(levels.entry),
+        color: '#00d2ff',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        axisLabelVisible: true,
+        title: '🎯 Entry Order'
+      });
+      activePriceLines.push(line);
+    }
+
+    // ۵. رسم خط حد ضرر (Stop Loss) - قرمز
+    if (levels.sl && !isNaN(levels.sl)) {
+      const line = candleSeries.createPriceLine({
+        price: parseFloat(levels.sl),
+        color: '#ef5350',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        axisLabelVisible: true,
+        title: '🛑 Stop Loss'
+      });
+      activePriceLines.push(line);
+    }
+
+    // ۶. رسم خط تارگت / حد سود (TP) - سبز
+    if (levels.tp && !isNaN(levels.tp)) {
+      const line = candleSeries.createPriceLine({
+        price: parseFloat(levels.tp),
+        color: '#00e676',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        axisLabelVisible: true,
+        title: '💰 Target / TP'
+      });
+      activePriceLines.push(line);
+    }
+
+  } catch(e) {
+    console.warn("خطا در رسم خطوط سطوح روی چارت:", e);
+  }
 }
 
 async function analyzeWithAI(isManual=false){
@@ -397,18 +530,33 @@ async function analyzeWithAI(isManual=false){
   const customPrompt=document.getElementById('userPrompt').value.trim()||DEFAULT_PROMPT;
   if(!apiKey){if(isManual)alert('اول کلید Gemini رو وارد و ذخیره کن');return;}
   if(globalCandles.length===0)return;
-  aiStatus.innerText='🤖 در حال تحلیل 60 کندل...';aiStatus.style.color='#f39c12';
+  aiStatus.innerText='🤖 در حال تحلیل و شناسایی سطوح...';aiStatus.style.color='#f39c12';
   const last60=globalCandles.slice(-60);
   const csvData=last60.map(c=>`${formatCSVDateTime(c.timestamp)} ${c.open.toFixed(2)} ${c.high.toFixed(2)} ${c.low.toFixed(2)} ${c.close.toFixed(2)} ${Math.round(c.volume||0)}`).join('\n');
   const symbolName=getSymbolName(document.getElementById('symbolSelect').value);
   const tfLabel=getTimeframeLabel(document.getElementById('timeframe').value);
-  const fullInstruction=`${customPrompt}\n\n--------------------------------\nSymbol: ${symbolName}\nTimeframe: ${tfLabel}\nData (60 last candles CSV - Date Time Open High Low Close Volume):\n${csvData}\n\nتو اکنون داده واقعی بالا را دریافت کردی. همین الان طبق چارچوب اجباری تحلیل کن و پاسخ را دقیقاً در ساختار خواسته شده بده. در انتهای پاسخ در یک خط جداگانه فقط برای سیستم یکی از تگ‌ها را اضافه کن: [SIGNAL: BUY] اگر سیگنال خرید، [SIGNAL: SELL] اگر فروش، [SIGNAL: WAIT] اگر No Trade.`;
+
+  const fullInstruction=`${customPrompt}
+
+--------------------------------
+Symbol: ${symbolName}
+Timeframe: ${tfLabel}
+Data (60 last candles CSV - Date Time Open High Low Close Volume):
+${csvData}
+
+دستور ویژه رسم چارت:
+علاوه بر ساختار پاسخ اصلی، در انتهای پاسخ حتماً و دقیقاً این برچسب و ساختار JSON تک‌خطی را اضافه کن تا سطوح و نقدینگی‌ها روی چارت رسم شوند:
+[CHART_LEVELS: {"entry": عدد قیمت ورود یا null, "sl": عدد قیمت حد ضرر یا null, "tp": عدد بهترین تارگت یا null, "liquidity": [لیست اعداد قیمت‌های نقدینگی شناسایی‌شده], "support": [لیست اعداد قیمت‌های حمایت مهم], "resistance": [لیست اعداد قیمت‌های مقاومت مهم]}]
+[SIGNAL: BUY یا SELL یا WAIT]`;
+
   try{
     const reply = await callGeminiApi(apiKey, fullInstruction);
     aiOutput.innerText = reply;
-    aiStatus.innerText = '✅ تحلیل جدید ثبت شد';
+    aiStatus.innerText = '✅ سطوح و سیگنال روی چارت رسم شد';
     aiStatus.style.color = '#2ecc71';
-    drawSignalMarker(reply);
+    
+    drawSignalMarker(reply); // رسم فلش
+    drawChartLevels(reply);  // رسم خطوط نقدینگی، حمایت و مقاومت روی چارت
   }catch(err){
     aiStatus.innerText='❌ خطا در تحلیل';
     aiStatus.style.color='#e74c3c';
@@ -437,6 +585,7 @@ function drawSignalMarker(text){
   else return;
   candleSeries.setMarkers(chartMarkers);
 }
+
 function copyData(){
   const b=document.getElementById('dataBox');if(!b.value)return;
   navigator.clipboard.writeText(b.value).then(()=>{const btn=document.getElementById('copyBtn');btn.innerText='✅ کپی شد!';setTimeout(()=>btn.innerText='کپی 500 کندل',2000);});
