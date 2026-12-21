@@ -59,7 +59,7 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="GOLD">طلای جهانی دقیق (XAU / USD)</option>
+            <option value="GOLD">طلای جهانی واقعی (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -139,32 +139,32 @@
             }
         }
 
-        // ۱. دریافت دیتای دقیق و رسمی طلا از Bitfinex (Tether Gold دقیقاً منطبق بر اونس طلا)
+        // ۱. دریافت دیتای زنده و واقعی طلا از سرور پرحجم Gate.io (بدون مسدودی و CORS باز)
         async function fetchGoldData(step) {
-            const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1D' };
-            const tf = tfMap[step] || '1m';
-            const url = `https://api-pub.bitfinex.com/v2/candles/trade:${tf}:tXAUT:USD/hist?limit=500`;
+            const gateTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
+            const gateTf = gateTfMap[step] || '1m';
+            const url = `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=PAXG_USDT&interval=${gateTf}&limit=500`;
 
             const res = await fetch(url);
             if (!res.ok) throw new Error("خطا در دریافت قیمت طلا");
             const data = await res.json();
 
-            // داده‌های بیت‌فینکس: [MTS, OPEN, CLOSE, HIGH, LOW, VOLUME]
-            return data.slice().reverse().map(d => ({
-                timestamp: Math.floor(d[0] / 1000),
-                open: parseFloat(d[1]),
-                close: parseFloat(d[2]),
+            // داده‌های Gate: [زمان, حجم_ارزی, بسته, سقف, کف, باز, حجم_پایه]
+            return data.map(d => ({
+                timestamp: parseInt(d[0]),
+                open: parseFloat(d[5]),
                 high: parseFloat(d[3]),
                 low: parseFloat(d[4]),
-                volume: parseFloat(d[5])
-            }));
+                close: parseFloat(d[2]),
+                volume: parseFloat(d[1])
+            })).sort((a, b) => a.timestamp - b.timestamp);
         }
 
-        // ۲. دریافت دیتای کریپتو از همان سرور موفق Bitstamp (دست‌نخورده)
+        // ۲. دیتای کریپتو (بیت‌کوین، اتریوم، یورو) روی همان سرور موفق Bitstamp (کاملاً دست‌نخورده)
         async function fetchCryptoData(pair, step) {
             const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در دریافت دیتای کریپتو");
+            if (!res.ok) throw new Error("خطا در سرور کریپتو");
             const json = await res.json();
             return json.data.ohlc.map(c => ({
                 timestamp: parseInt(c.timestamp),
@@ -211,7 +211,7 @@
                     text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
                 document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (قیمت دقیق طلا)';
+                status.innerText = '🟢 متصل و زنده (بدون تاخیر)';
                 status.style.color = '#2ecc71';
 
                 startLiveLoop(symbol, step);
@@ -222,23 +222,24 @@
             }
         }
 
-        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون تاخیر)
+        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون ۲ کندل تاخیر)
         function startLiveLoop(symbol, step) {
             liveTimer = setInterval(async () => {
                 try {
                     let latest = null;
                     if (symbol === 'GOLD') {
-                        const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1D' };
-                        const tf = tfMap[step] || '1m';
-                        const res = await fetch(`https://api-pub.bitfinex.com/v2/candles/trade:${tf}:tXAUT:USD/hist?limit=1`);
+                        const gateTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
+                        const gateTf = gateTfMap[step] || '1m';
+                        const res = await fetch(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=PAXG_USDT&interval=${gateTf}&limit=2`);
                         const data = await res.json();
-                        const d = data[0];
+                        data.sort((a, b) => parseInt(a[0]) - parseInt(b[0]));
+                        const d = data[data.length - 1];
                         latest = {
-                            timestamp: Math.floor(d[0] / 1000),
-                            open: parseFloat(d[1]),
-                            close: parseFloat(d[2]),
+                            timestamp: parseInt(d[0]),
+                            open: parseFloat(d[5]),
                             high: parseFloat(d[3]),
-                            low: parseFloat(d[4])
+                            low: parseFloat(d[4]),
+                            close: parseFloat(d[2])
                         };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
@@ -270,7 +271,7 @@
                         }
                     }
                 } catch(e) {}
-            }, 2500);
+            }, 2000);
         }
 
         // هوش مصنوعی Gemini
