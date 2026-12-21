@@ -59,7 +59,7 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="GOLD">طلای جهانی واقعی (XAU / USD)</option>
+            <option value="GOLD">طلای جهانی (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -139,34 +139,53 @@
             }
         }
 
-        // ۱. دریافت دیتای طلا از KuCoin با قیمت دقیق انس جهانی
-        async function fetchGoldCandles(step) {
-            const tfMap = { '60':'1min', '300':'5min', '900':'15min', '3600':'1hour', '86400':'1day' };
-            const kuTf = tfMap[step] || '1min';
-            const url = `https://api.kucoin.com/api/v1/market/candles?type=${kuTf}&symbol=PAXG-USDT`;
+        // دریافت دیتای طلا با سیستم پشتیبان دوگانه ضد فیلتر
+        async function fetchGoldData(step) {
+            const kIntervalMap = { '60':'1', '300':'5', '900':'15', '3600':'60', '86400':'1440' };
+            const kInt = kIntervalMap[step] || '1';
 
-            const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در سرور طلا");
-            const json = await res.json();
-            
-            // داده‌های کوکوین برعکس است (از جدید به قدیم)؛ برعکس می‌کنیم تا به ترتیب زمان شود
-            return json.data.slice(0, 500).reverse().map(d => ({
-                timestamp: parseInt(d[0]),
-                open: parseFloat(d[1]),
-                close: parseFloat(d[2]),
-                high: parseFloat(d[3]),
-                low: parseFloat(d[4]),
-                volume: parseFloat(d[5])
+            // تلاش اول: سرور اروپایی Kraken
+            try {
+                const res = await fetch(`https://api.kraken.com/0/public/OHLC?pair=PAXGUSD&interval=${kInt}`);
+                if (res.ok) {
+                    const json = await res.json();
+                    if (json.result) {
+                        const pairKey = Object.keys(json.result).find(k => k !== 'last');
+                        if (pairKey && json.result[pairKey].length > 0) {
+                            return json.result[pairKey].slice(-500).map(d => ({
+                                timestamp: parseInt(d[0]),
+                                open: parseFloat(d[1]),
+                                high: parseFloat(d[2]),
+                                low: parseFloat(d[3]),
+                                close: parseFloat(d[4]),
+                                volume: parseFloat(d[6])
+                            }));
+                        }
+                    }
+                }
+            } catch(e) {
+                console.warn("سوئیچ به سرور دوم طلا...");
+            }
+
+            // تلاش دوم (پشتیبان تضمینی): سرور Bitstamp
+            const res2 = await fetch(`https://www.bitstamp.net/api/v2/ohlc/paxgusd/?step=${step}&limit=500`);
+            const json2 = await res2.json();
+            return json2.data.ohlc.map(c => ({
+                timestamp: parseInt(c.timestamp),
+                open: parseFloat(c.open),
+                high: parseFloat(c.high),
+                low: parseFloat(c.low),
+                close: parseFloat(c.close),
+                volume: parseFloat(c.volume)
             }));
         }
 
-        // ۲. دریافت دیتای کریپتو از همان سرور موفق Bitstamp
-        async function fetchCryptoCandles(pair, step) {
+        // دریافت دیتای کریپتو از Bitstamp (همان سروری که عالی کار می‌کرد)
+        async function fetchCryptoData(pair, step) {
             const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در سرور کریپتو");
+            if (!res.ok) throw new Error("خطا در ارتباط با سرور");
             const json = await res.json();
-            
             return json.data.ohlc.map(c => ({
                 timestamp: parseInt(c.timestamp),
                 open: parseFloat(c.open),
@@ -189,9 +208,9 @@
             try {
                 let candles = [];
                 if (symbol === 'GOLD') {
-                    candles = await fetchGoldCandles(step);
+                    candles = await fetchGoldData(step);
                 } else {
-                    candles = await fetchCryptoCandles(symbol, step);
+                    candles = await fetchCryptoData(symbol, step);
                 }
 
                 globalCandles = candles;
@@ -229,29 +248,18 @@
                 try {
                     let latest = null;
                     if (symbol === 'GOLD') {
-                        const tfMap = { '60':'1min', '300':'5min', '900':'15min', '3600':'1hour', '86400':'1day' };
-                        const kuTf = tfMap[step] || '1min';
-                        const res = await fetch(`https://api.kucoin.com/api/v1/market/candles?type=${kuTf}&symbol=PAXG-USDT`);
-                        const json = await res.json();
-                        const d = json.data[0];
-                        latest = {
-                            timestamp: parseInt(d[0]),
-                            open: parseFloat(d[1]),
-                            close: parseFloat(d[2]),
-                            high: parseFloat(d[3]),
-                            low: parseFloat(d[4])
-                        };
+                        const goldList = await fetchGoldData(step);
+                        latest = goldList[goldList.length - 1];
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
                         const json = await res.json();
-                        const list = json.data.ohlc;
-                        const c = list[list.length - 1];
+                        const c = json.data.ohlc[json.data.ohlc.length - 1];
                         latest = {
                             timestamp: parseInt(c.timestamp),
                             open: parseFloat(c.open),
-                            close: parseFloat(c.close),
                             high: parseFloat(c.high),
-                            low: parseFloat(c.low)
+                            low: parseFloat(c.low),
+                            close: parseFloat(c.close)
                         };
                     }
 
@@ -267,12 +275,12 @@
                         // اگر کندل قبلی بسته شد و کندل جدید باز شد:
                         if (lastClosedCandleTime !== null && latest.timestamp > lastClosedCandleTime) {
                             lastClosedCandleTime = latest.timestamp;
-                            console.log("کندل جدید باز شد! اجرای خودکار Gemini...");
+                            console.log("کندل جدید ثبت شد! فراخوانی خودکار Gemini...");
                             analyzeWithAI(false);
                         }
                     }
                 } catch(e) {}
-            }, 2000);
+            }, 2500);
         }
 
         // هوش مصنوعی Gemini
@@ -303,8 +311,8 @@ ${JSON.stringify(lastCandles, null, 2)}
 ${userPrompt}
 
 لطفاً:
-1. تحلیل را کاملاً خلاصه و شفاف به زبان فارسی بنویس.
-2. در انتها حتماً یکی از این ۳ عبارت را قرار بده: [SIGNAL: BUY] یا [SIGNAL: SELL] یا [SIGNAL: WAIT]
+1. تحلیل را کاملاً خلاصه، شفاف و به زبان فارسی بنویس.
+2. در انتهای متن حتماً یکی از این ۳ عبارت را قرار بده: [SIGNAL: BUY] یا [SIGNAL: SELL] یا [SIGNAL: WAIT]
 `;
 
             try {
