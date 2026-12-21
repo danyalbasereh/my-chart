@@ -286,6 +286,42 @@ function startLiveLoop(symbol,step){
     }catch(e){}
   },2000);
 }
+
+// تابع هوشمند ارتباط با مدل‌های جدید Gemini با پشتیبانی از Fallback خودکار
+async function callGeminiApi(apiKey, textPrompt) {
+  const models = [
+    'gemini-2.0-flash',
+    'gemini-1.5-flash-latest',
+    'gemini-1.5-flash',
+    'gemini-1.5-pro-latest',
+    'gemini-pro'
+  ];
+
+  let lastError = null;
+
+  for (let model of models) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: textPrompt }] }] })
+      });
+
+      const data = await response.json();
+      if (response.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
+        return data.candidates[0].content.parts[0].text;
+      }
+      if (data.error) {
+        lastError = data.error.message;
+      }
+    } catch (e) {
+      lastError = e.message;
+    }
+  }
+  throw new Error(lastError || "پاسخی از مدل‌های Gemini دریافت نشد.");
+}
+
 async function analyzeWithAI(isManual=false){
   const apiKey=localStorage.getItem('gemini_api_key')||document.getElementById('geminiKey').value.trim();
   const aiOutput=document.getElementById('aiOutput');
@@ -300,18 +336,18 @@ async function analyzeWithAI(isManual=false){
   const tfLabel=getTimeframeLabel(document.getElementById('timeframe').value);
   const fullInstruction=`${customPrompt}\n\n--------------------------------\nSymbol: ${symbolName}\nTimeframe: ${tfLabel}\nData (60 last candles CSV - Date Time Open High Low Close Volume):\n${csvData}\n\nتو اکنون داده واقعی بالا را دریافت کردی. همین الان طبق چارچوب اجباری تحلیل کن و پاسخ را دقیقاً در ساختار خواسته شده بده. در انتهای پاسخ در یک خط جداگانه فقط برای سیستم یکی از تگ‌ها را اضافه کن: [SIGNAL: BUY] اگر سیگنال خرید، [SIGNAL: SELL] اگر فروش، [SIGNAL: WAIT] اگر No Trade.`;
   try{
-    const endpoint=`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:fullInstruction}]}]})});
-    const data=await response.json();
-    if(data.error)throw new Error(data.error.message);
-    if(data.candidates && data.candidates[0] && data.candidates[0].content){
-      const reply=data.candidates[0].content.parts[0].text;
-      aiOutput.innerText=reply;
-      aiStatus.innerText='✅ تحلیل جدید ثبت شد';aiStatus.style.color='#2ecc71';
-      drawSignalMarker(reply);
-    }else{throw new Error("پاسخی دریافت نشد");}
-  }catch(err){aiStatus.innerText='❌ خطا در تحلیل';aiStatus.style.color='#e74c3c';if(isManual)aiOutput.innerText='خطا: '+err.message;}
+    const reply = await callGeminiApi(apiKey, fullInstruction);
+    aiOutput.innerText = reply;
+    aiStatus.innerText = '✅ تحلیل جدید ثبت شد';
+    aiStatus.style.color = '#2ecc71';
+    drawSignalMarker(reply);
+  }catch(err){
+    aiStatus.innerText='❌ خطا در تحلیل';
+    aiStatus.style.color='#e74c3c';
+    if(isManual) aiOutput.innerText='خطا: '+err.message;
+  }
 }
+
 function drawSignalMarker(text){
   if(!lastClosedCandleTime)return;
   let signal=null;
