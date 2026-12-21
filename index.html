@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده فارکس و طلا (XAUUSD) + هوش مصنوعی Gemini</title>
+    <title>چارت دقیق انس طلا و کریپتو + هوش مصنوعی Gemini</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -57,9 +57,9 @@
 <body>
 
     <div class="toolbar">
-        <label>نماد معاملاتی:</label>
+        <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD)</option>
+            <option value="SPOT_GOLD">🥇 انس جهانی طلا واقعی (Spot XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -139,26 +139,26 @@
             }
         }
 
-        // ۱. دریافت دیتای طلای واقعی جهانی (XAU/USD) - کاملاً دقیق و منطبق بر فارکس
-        async function fetchRealGoldData(step) {
+        // ۱. دریافت دیتای شاخص اسپات طلای جهانی (Index Price) - دقیقاً مطابق با هر اونس طلای تریدینگ‌ویو
+        async function fetchSpotGoldData(step) {
             const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
             const tf = tfMap[step] || '1m';
             
-            // سرور فیوچرز Gate.io با شاخص طلای جهانی و بدون مشکل CORS
-            const url = `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
+            // استفاده از شاخص اسپات نقدی (index_candlesticks) به جای قرارداد فیوچرز
+            const url = `https://api.gateio.ws/api/v4/futures/usdt/index_candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
 
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در ارتباط با سرور طلا");
+            if (!res.ok) throw new Error("خطا در دریافت شاخص طلا");
             const data = await res.json();
 
-            // ساختار دیتای Gate: { t, v, c, h, l, o }
+            // ساختار: { t: زمان, o: باز, h: بالا, l: پایین, c: بسته }
             return data.map(d => ({
                 timestamp: parseInt(d.t),
                 open: parseFloat(d.o),
                 high: parseFloat(d.h),
                 low: parseFloat(d.l),
                 close: parseFloat(d.c),
-                volume: parseFloat(d.v || 0)
+                volume: 0
             })).sort((a, b) => a.timestamp - b.timestamp);
         }
 
@@ -184,13 +184,13 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال بارگذاری ۵۰۰ کندل...';
+            status.innerText = '⏳ در حال دریافت قیمت دقیق...';
             status.style.color = '#f39c12';
 
             try {
                 let candles = [];
-                if (symbol === 'REAL_GOLD') {
-                    candles = await fetchRealGoldData(step);
+                if (symbol === 'SPOT_GOLD') {
+                    candles = await fetchSpotGoldData(step);
                 } else {
                     candles = await fetchCryptoData(symbol, step);
                 }
@@ -213,7 +213,7 @@
                     text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
                 document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (بدون تاخیر)';
+                status.innerText = '🟢 متصل و زنده (قیمت دقیق اسپات طلا)';
                 status.style.color = '#2ecc71';
 
                 startLiveLoop(symbol, step);
@@ -229,10 +229,10 @@
             liveTimer = setInterval(async () => {
                 try {
                     let latest = null;
-                    if (symbol === 'REAL_GOLD') {
+                    if (symbol === 'SPOT_GOLD') {
                         const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
                         const tf = tfMap[step] || '1m';
-                        const res = await fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
+                        const res = await fetch(`https://api.gateio.ws/api/v4/futures/usdt/index_candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
                         const data = await res.json();
                         data.sort((a, b) => parseInt(a.t) - parseInt(b.t));
                         const d = data[data.length - 1];
