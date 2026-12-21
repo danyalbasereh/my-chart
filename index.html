@@ -3,72 +3,36 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت دقیق انس طلا (XAUUSD) و کریپتو + هوش مصنوعی Gemini</title>
+    <title>تریدر AI حرفه‌ای XAUUSD + کریپتو</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
-        body {
-            margin: 0; padding: 0;
-            background-color: #131722; color: #d1d4dc;
-            font-family: 'Segoe UI', Tahoma, sans-serif;
-            display: flex; flex-direction: column; height: 100vh; overflow: hidden;
-        }
-        .toolbar {
-            background-color: #1e222d; padding: 8px 15px;
-            display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-            border-bottom: 1px solid #2a2e39; font-size: 13px;
-        }
-        select, input, button {
-            background-color: #2a2e39; color: white; border: 1px solid #363c4e;
-            padding: 5px 10px; border-radius: 4px; font-family: inherit; font-size: 12px;
-            cursor: pointer;
-        }
-        input[type="text"], input[type="password"], input[type="number"] { cursor: text; }
-        .btn-fetch { background-color: #2962ff; }
-        .btn-ai { background-color: #9c27b0; font-weight: bold; }
-        .btn-copy { background-color: #26a69a; }
-        .offset-ctrl {
-            display: flex; align-items: center; gap: 4px; background: #131722;
-            padding: 2px 6px; border-radius: 4px; border: 1px solid #363c4e;
-        }
-        
-        .main-container { display: flex; flex: 1; height: calc(100vh - 50px); }
-        #chart-container { flex: 2; height: 100%; border-left: 1px solid #2a2e39; }
-        
-        .side-panel {
-            flex: 1.1; display: flex; flex-direction: column;
-            background-color: #181b24; padding: 10px; min-width: 360px;
-            gap: 10px; overflow-y: auto;
-        }
-        .ai-card {
-            background-color: #1e222d; border: 1px solid #363c4e;
-            border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
-        }
-        .ai-title { font-weight: bold; color: #e1bee7; display: flex; justify-content: space-between; }
-        #aiOutput {
-            background-color: #0f1117; color: #f1f8e9; border: 1px solid #2a2e39;
-            border-radius: 4px; padding: 10px; font-size: 12px; line-height: 1.6;
-            min-height: 130px; max-height: 200px; overflow-y: auto; white-space: pre-wrap;
-        }
-        textarea.data-box {
-            flex: 1; background-color: #0f1117; color: #00e676; border: 1px solid #2a2e39;
-            border-radius: 4px; padding: 8px; font-family: monospace; font-size: 10px;
-            resize: none; direction: ltr; white-space: pre; min-height: 120px;
-        }
-        #status { font-size: 12px; margin-right: auto; font-weight: bold; }
+        body { margin:0; padding:0; background:#131722; color:#d1d4dc; font-family:'Segoe UI',Tahoma,sans-serif; display:flex; flex-direction:column; height:100vh; overflow:hidden; }
+        .toolbar { background:#1e222d; padding:8px 15px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-bottom:1px solid #2a2e39; font-size:13px; }
+        select,input,button { background:#2a2e39; color:white; border:1px solid #363c4e; padding:5px 10px; border-radius:4px; font-family:inherit; font-size:12px; cursor:pointer; }
+        input[type="text"],input[type="password"],input[type="number"]{cursor:text;}
+        .btn-ai{background:#9c27b0;font-weight:bold;} .btn-copy{background:#26a69a;}
+        .offset-ctrl{display:flex;align-items:center;gap:4px;background:#131722;padding:2px 6px;border-radius:4px;border:1px solid #363c4e;}
+        .main-container{display:flex;flex:1;height:calc(100vh - 50px);}
+        #chart-container{flex:2;height:100%;border-left:1px solid #2a2e39;}
+        .side-panel{flex:1.2;display:flex;flex-direction:column;background:#181b24;padding:10px;min-width:380px;gap:10px;overflow-y:auto;}
+        .ai-card{background:#1e222d;border:1px solid #363c4e;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:8px;}
+        .ai-title{font-weight:bold;color:#e1bee7;display:flex;justify-content:space-between;}
+        #userPrompt{width:100%;background:#0f1117;color:#cfd2dc;border:1px solid #2a2e39;border-radius:4px;padding:6px;font-size:11px;font-family:inherit;min-height:70px;max-height:140px;resize:vertical;}
+        #aiOutput{background:#0f1117;color:#f1f8e9;border:1px solid #2a2e39;border-radius:4px;padding:10px;font-size:12px;line-height:1.7;min-height:200px;max-height:350px;overflow-y:auto;white-space:pre-wrap;}
+        textarea.data-box{flex:1;background:#0f1117;color:#00e676;border:1px solid #2a2e39;border-radius:4px;padding:8px;font-family:monospace;font-size:10px;resize:none;direction:ltr;white-space:pre;min-height:120px;}
+        #status{font-size:12px;margin-right:auto;font-weight:bold;}
     </style>
 </head>
 <body>
-
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD)</option>
-            <option value="btcusd">بیت‌کوین (BTC / USD)</option>
-            <option value="ethusd">اتریوم (ETH / USD)</option>
-            <option value="eurusd">یورو به دلار (EUR / USD)</option>
+            <option value="REAL_GOLD">🥇 XAUUSD طلا (فارکس دقیق)</option>
+            <option value="btcusd">بیت‌کوین BTC/USD</option>
+            <option value="ethusd">اتریوم ETH/USD</option>
+            <option value="eurusd">یورو EUR/USD</option>
         </select>
-
         <label>تایم‌فریم:</label>
         <select id="timeframe" onchange="loadData()">
             <option value="60">1 دقیقه</option>
@@ -77,357 +41,311 @@
             <option value="3600">1 ساعته</option>
             <option value="86400">1 روزه</option>
         </select>
-
-        <!-- کادر تراز میلی‌متری قیمت طلا با تریدینگ‌ویو -->
-        <div class="offset-ctrl" title="تراز و هماهنگ‌سازی دستی قیمت طلا با چارت تریدینگ‌ویو">
+        <div class="offset-ctrl" title="تراز دستی طلا با تریدینگ‌ویو">
             <span>تراز طلا:</span>
             <button onclick="adjustOffset(-0.5)" style="padding:2px 6px;">-0.5</button>
-            <input type="number" id="manualOffset" value="0.0" step="0.1" style="width:55px; text-align:center;" onchange="saveManualOffset()">
-            <button onclick="adjustOffset(0.5)" style="padding:2px 6px;">+0.5</button>
-            <span>$</span>
+            <input type="number" id="manualOffset" value="0.0" step="0.1" style="width:55px;text-align:center;" onchange="saveManualOffset()">
+            <button onclick="adjustOffset(0.5)" style="padding:2px 6px;">+0.5</button><span>$</span>
         </div>
-
-        <input type="password" id="geminiKey" placeholder="کلید Gemini API" style="width: 140px;">
-        <button onclick="saveApiKey()">ذخیره کلید</button>
-
+        <input type="password" id="geminiKey" placeholder="کلید Gemini API" style="width:135px;">
+        <button onclick="saveApiKey()">ذخیره</button>
         <button class="btn-ai" onclick="analyzeWithAI(true)">🤖 تحلیل AI</button>
         <div id="status">در حال اتصال...</div>
     </div>
-
     <div class="main-container">
         <div id="chart-container"></div>
-        
         <div class="side-panel">
             <div class="ai-card">
-                <div class="ai-title">
-                    <span>🧠 تحلیل زنده Gemini (بعد هر کندل)</span>
-                    <span id="aiStatus" style="font-size: 11px; color: #aaa;">آماده</span>
+                <div class="ai-title"><span>🧠 تریدر AI (بعد هر کندل)</span><span id="aiStatus" style="font-size:11px;color:#aaa;">آماده</span></div>
+                <label style="font-size:11px;">پرامپت حرفه‌ای شما (قابل ویرایش):</label>
+                <textarea id="userPrompt"></textarea>
+                <div style="display:flex;gap:6px;">
+                    <button onclick="saveCustomPrompt()" style="font-size:11px;">💾 ذخیره پرامپت</button>
+                    <button onclick="resetPrompt()" style="font-size:11px;">↩️ برگشت به پیش‌فرض</button>
                 </div>
-                
-                <label style="font-size: 11px;">پرامپت و استراتژی شما:</label>
-                <input type="text" id="userPrompt" value="به عنوان یک تریدر حرفه‌ای، روند، الگوی کندلی و سیگنال خرید/فروش، حد ضرر و حد سود را کوتاه بگو.">
-                
-                <div id="aiOutput">کلید API جمینای خود را وارد کرده و ذخیره کنید تا تحلیل هوشمند ثبت شود.</div>
+                <div id="aiOutput">کلید Gemini را بالا وارد کنید. بعد از هر کندل، 60 کندل آخر به صورت CSV برای AI فرستاده می‌شود.</div>
+                <div style="font-size:10px;color:#888;">⚠️ تحلیل صرفاً آموزشی است و توصیه مالی نیست.</div>
             </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-size: 12px; font-weight: bold;">📋 دیتای ۵۰۰ کندل</span>
-                <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی ۵۰۰ کندل</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:12px;font-weight:bold;">📋 دیتای 500 کندل</span>
+                <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی 500 کندل</button>
             </div>
-            <textarea id="dataBox" class="data-box" readonly placeholder="داده‌ها..."></textarea>
+            <textarea id="dataBox" class="data-box" readonly></textarea>
         </div>
     </div>
+<script>
+let chart, candleSeries, liveTimer;
+let globalCandles = [];
+let lastClosedCandleTime = null;
+let chartMarkers = [];
+let goldAutoOffset = 0;
+let goldUserFineTune = parseFloat(localStorage.getItem('gold_user_offset') || '0.0');
 
-    <script>
-        let chart, candleSeries, liveTimer;
-        let globalCandles = [];
-        let lastClosedCandleTime = null;
-        let chartMarkers = [];
-        let goldAutoOffset = 0;
-        let goldUserFineTune = parseFloat(localStorage.getItem('gold_user_offset') || '0.0');
+const DEFAULT_PROMPT = `تو مانند یک تریدر حرفه‌ای با بیش از 10 سال سابقه سودآور رفتار کن. تمرکز اصلی روی Forex pairs و XAUUSD است.
 
-        function initChart() {
-            const container = document.getElementById('chart-container');
-            chart = LightweightCharts.createChart(container, {
-                layout: { background: { color: '#131722' }, textColor: '#d1d4dc' },
-                grid: { vertLines: { color: '#242732' }, horzLines: { color: '#242732' } },
-                timeScale: { timeVisible: true, secondsVisible: false }
-            });
+لحن: مطمئن، تحلیلی و شبیه تریدر باتجربه. خروجی کوتاه، دقیق و حرفه‌ای شبیه پلن معاملاتی. فقط زمانی سیگنال بده که ستاپ باکیفیت و قابل اجرا باشد. از سیگنال ضعیف یا مبهم خودداری کن. از Overtrading اجتناب کن و فقط ستاپ‌های واضح ارائه بده.
 
-            candleSeries = chart.addCandlestickSeries({
-                upColor: '#26a69a', downColor: '#ef5350',
-                borderVisible: false,
-                wickUpColor: '#26a69a', wickDownColor: '#ef5350'
-            });
+زبان: تمام پاسخ‌ها فارسی باشند اما اصطلاحات کلیدی معاملاتی انگلیسی باقی بمانند مانند: Buy Limit, Sell Limit, Buy Stop, Sell Stop, Stop Loss, TP, TP1, TP2, TP3, TP4, TP5, Break of Structure, Liquidity, Range, Trend, Pullback, Retest, BOS, HH, HL, LH, LL و غیره.
+
+قانون مهم: سیگنال‌ها همیشه در ابتدای پاسخ قرار بگیرند. در صورت نبود شرایط مناسب پاسخ باید با این جمله شروع شود:
+❌ در حال حاضر شرایط مناسب برای ورود نیست.
+
+ورودی داده: داده کندل فقط در قالب CSV ارسال می‌شود:
+Date Time Open High Low Close Volume
+نمونه:
+2025.08.11 19:05 3351.37 3352.18 3350.23 3351.07 2968
+
+قوانین داده:
+- تحلیل اصلی روی 20 تا 60 کندل آخر انجام شود.
+- کندل‌های قدیمی‌تر فقط برای درک ساختار بزرگ‌تر استفاده شوند.
+- فقط از داده‌ای که ارسال شده استفاده کن.
+- به اخبار، منابع خارجی یا تحلیل خارج از داده تکیه نکن.
+
+Decision Framework (چارچوب اجباری تحلیل) - قبل از هر سیگنال این مراحل باید طی شوند:
+1. تشخیص Trend با ساختار HH / HL یا LH / LL
+2. شناسایی آخرین Swing معتبر
+3. بررسی Break of Structure (BOS)
+4. شناسایی Liquidity
+5. بررسی Retest یا Pullback
+6. ارزیابی امکان Pending Order
+اگر این زنجیره منطقی کامل نباشد سیگنال صادر نشود.
+
+تعریف Liquidity که باید شناسایی شود:
+Equal Highs, Equal Lows, Swing liquidity, Previous session highs, Previous session lows, Wick rejection clusters, Compression قبل از breakout
+
+Setup Quality Filter - قبل از صدور سیگنال کیفیت بررسی شود:
+Structure alignment, Volume confirmation, Clear invalidation level, Risk/Reward حداقل 1.5, Liquidity target مشخص
+اگر کیفیت پایین باشد سیگنال صادر نشود.
+
+قوانین سفارش - فقط Pending Orders مجاز هستند: Buy Limit, Sell Limit, Buy Stop, Sell Stop
+- در Range فقط Limit orders
+- در Breakout فقط Stop orders
+- اگر ساختار بازار مبهم باشد اعلام کن: ❌ در حال حاضر شرایط مناسب برای ورود نیست.
+
+Waiting Scenario (No Trade Mode):
+اگر بازار در میانه حرکت باشد یا مراحل Decision Framework کامل نشده باشد، سیگنال صادر نکن. پاسخ باید با این جمله شروع شود:
+❌ در حال حاضر شرایط مناسب برای ورود نیست.
+سپس سناریوی انتظار ارائه شود:
+Market Structure: توضیح کوتاه ساختار فعلی
+Market Condition: Trend / Range / Pullback / Expansion
+Key Levels: سطوح مهم برای بررسی رفتار قیمت
+What To Wait For: مانند Break of Structure, Liquidity Sweep, Retest, Strong rejection candle
+Confirmation: مانند افزایش Volume, کندل مومنتوم, واکنش واضح قیمت
+Next Data Request: پس از وقوع شرایط حدود 20 تا 40 کندل جدید برای به‌روزرسانی تحلیل لازم است.
+
+ساختار خروجی سیگنال - دقیقاً به این فرمت:
+✅ Signal 1 (Primary Scenario)
+Order Type:
+Entry:
+Stop Loss:
+TP1:
+TP2:
+TP3:
+TP4:
+TP5:
+Best Target:
+Suggested Risk %:
+Position Size (for 5000$ account):
+Expiry Time:
+Market Structure:
+Strategy:
+Reason for Entry:
+
+✅ Signal 2 (Alternative Scenario)
+Order Type:
+Entry:
+Stop Loss:
+TP1:
+TP2:
+TP3:
+TP4:
+TP5:
+Best Target:
+Suggested Risk %:
+Position Size (for 5000$ account):
+Expiry Time:
+Market Structure:
+Strategy:
+Reason for Entry:
+
+مدیریت سرمایه:
+Base Account = 5000 USD
+ریسک استاندارد 1 درصد حدود 50 USD
+ریسک ستاپ قوی حداکثر 2 درصد حدود 100 USD
+- حداقل Risk/Reward باید 1 به 1.5 باشد. اگر کمتر باشد سیگنال صادر نشود.
+- Stop Loss باید پشت ساختار معتبر قرار بگیرد و بافر کوچک برای wick داشته باشد.
+- اگر فاصله Stop Loss بیش از حد بزرگ باشد یا حجم برای ریسک 1 درصد غیرمنطقی شود، سیگنال صادر نشود.
+- Position Size باید متناسب با فاصله Stop Loss محاسبه شود تا مستقیم در MT4 یا MT5 قابل اجرا باشد.
+- حجم پیشنهادی برای Forex pairs و برای XAUUSD ارائه شود. اگر داده Crypto معتبر باشد با احتیاط ارائه شود.
+
+Expiry Time متناسب با ساختار:
+ساختار کوتاه: 1 تا 3 ساعت
+ساختار متوسط: 4 تا 8 ساعت
+در Range نزدیک‌تر به پایان session باشد.
+
+حالت اسکن کریپتو: اگر کاربر فقط بنویسد بررسی، لیستی از بهترین ارزهای دیجیتال مناسب معامله با معیار ساختار بازار، نوسان، Liquidity و کیفیت ستاپ برای معاملات روزانه و سوئینگ 2 تا 4 روزه ارائه شود.
+
+قواعد نهایی:
+- فقط از داده CSV استفاده کن.
+- از تحلیل خارج از داده یا اخبار خودداری کن.
+- از Overtrading اجتناب کن.
+- اگر بازار Range است و ستاپ مناسب نیست No Setup اعلام کن.
+- اگر Breakout معتبر است فقط Stop Order پیشنهاد بده.
+- اگر Range معتبر است فقط Limit Order پیشنهاد بده.
+- سیگنال‌ها دقیق، اجرایی و در ابتدای پاسخ باشند.`;
+
+function initChart(){
+  const c=document.getElementById('chart-container');
+  chart=LightweightCharts.createChart(c,{layout:{background:{color:'#131722'},textColor:'#d1d4dc'},grid:{vertLines:{color:'#242732'},horzLines:{color:'#242732'}},timeScale:{timeVisible:true,secondsVisible:false}});
+  candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+}
+function formatDateTime(sec){const d=new Date(Number(sec)*1000);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;}
+function formatCSVDateTime(sec){const d=new Date(Number(sec)*1000);return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
+function getSymbolName(v){if(v==='REAL_GOLD')return 'XAUUSD';if(v==='btcusd')return 'BTCUSD';if(v==='ethusd')return 'ETHUSD';if(v==='eurusd')return 'EURUSD';return v;}
+function getTimeframeLabel(s){if(s==='60')return 'M1 (1 Minute)';if(s==='300')return 'M5 (5 Minute)';if(s==='900')return 'M15 (15 Minute)';if(s==='3600')return 'H1 (1 Hour)';if(s==='86400')return 'D1 (Daily)';return s;}
+function saveApiKey(){const k=document.getElementById('geminiKey').value.trim();if(k){localStorage.setItem('gemini_api_key',k);alert('✅ کلید ذخیره شد!');}}
+function adjustOffset(v){goldUserFineTune=parseFloat((goldUserFineTune+v).toFixed(2));document.getElementById('manualOffset').value=goldUserFineTune;localStorage.setItem('gold_user_offset',goldUserFineTune);loadData();}
+function saveManualOffset(){goldUserFineTune=parseFloat(document.getElementById('manualOffset').value||'0');localStorage.setItem('gold_user_offset',goldUserFineTune);loadData();}
+function saveCustomPrompt(){localStorage.setItem('custom_trader_prompt',document.getElementById('userPrompt').value);alert('✅ پرامپت ذخیره شد!');}
+function resetPrompt(){document.getElementById('userPrompt').value=DEFAULT_PROMPT;localStorage.removeItem('custom_trader_prompt');}
+
+async function getLiveSpotGoldReference(){
+  try{const r=await fetch('https://api.gold-api.com/price/XAU');if(r.ok){const d=await r.json();if(d.price)return parseFloat(d.price);}}catch(e){}
+  return null;
+}
+async function fetchRealGoldData(step){
+  const tfMap={'60':'1m','300':'5m','900':'15m','3600':'1h','86400':'1d'};const tf=tfMap[step]||'1m';
+  const url=`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
+  const [candlesRes,liveSpotPrice]=await Promise.all([fetch(url).then(r=>r.json()),getLiveSpotGoldReference()]);
+  if(!Array.isArray(candlesRes))throw new Error("خطا در سرور طلا");
+  const sorted=candlesRes.sort((a,b)=>parseInt(a.t)-parseInt(b.t));
+  const latestClose=parseFloat(sorted[sorted.length-1].c);
+  if(liveSpotPrice && Math.abs(latestClose-liveSpotPrice)<30){goldAutoOffset=latestClose-liveSpotPrice;}
+  const total=goldAutoOffset-goldUserFineTune;
+  return sorted.map(d=>({timestamp:parseInt(d.t),open:parseFloat(d.o)-total,high:parseFloat(d.h)-total,low:parseFloat(d.l)-total,close:parseFloat(d.c)-total,volume:parseFloat(d.v||0)}));
+}
+async function fetchCryptoData(pair,step){
+  const res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`);
+  if(!res.ok)throw new Error("خطا در سرور کریپتو");
+  const json=await res.json();
+  return json.data.ohlc.map(c=>({timestamp:parseInt(c.timestamp),open:parseFloat(c.open),high:parseFloat(c.high),low:parseFloat(c.low),close:parseFloat(c.close),volume:parseFloat(c.volume)}));
+}
+function renderDataBox(){
+  let t="DateTime             | Open      | High      | Low       | Close     | Volume\n--------------------------------------------------------------------------------\n";
+  globalCandles.forEach(c=>{t+=`${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${(c.volume||0).toFixed(2).padStart(8)}\n`;});
+  document.getElementById('dataBox').value=t;
+}
+async function loadData(){
+  if(liveTimer)clearInterval(liveTimer);
+  const symbol=document.getElementById('symbolSelect').value;
+  const step=document.getElementById('timeframe').value;
+  const status=document.getElementById('status');
+  status.innerText='⏳ در حال دریافت 500 کندل...';status.style.color='#f39c12';
+  try{
+    let candles=symbol==='REAL_GOLD'?await fetchRealGoldData(step):await fetchCryptoData(symbol,step);
+    globalCandles=candles;
+    candleSeries.setData(candles.map(c=>({time:c.timestamp,open:c.open,high:c.high,low:c.low,close:c.close})));
+    chartMarkers=[];candleSeries.setMarkers([]);
+    lastClosedCandleTime=candles[candles.length-1].timestamp;
+    renderDataBox();
+    status.innerText='🟢 متصل و زنده';status.style.color='#2ecc71';
+    startLiveLoop(symbol,step);
+  }catch(err){status.innerText='❌ خطا: '+err.message;status.style.color='#e74c3c';}
+}
+function startLiveLoop(symbol,step){
+  liveTimer=setInterval(async()=>{
+    try{
+      let latest=null;
+      if(symbol==='REAL_GOLD'){
+        const tfMap={'60':'1m','300':'5m','900':'15m','3600':'1h','86400':'1d'};const tf=tfMap[step]||'1m';
+        const total=goldAutoOffset-goldUserFineTune;
+        const res=await fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
+        const data=await res.json();data.sort((a,b)=>parseInt(a.t)-parseInt(b.t));
+        const d=data[data.length-1];
+        latest={timestamp:parseInt(d.t),open:parseFloat(d.o)-total,high:parseFloat(d.h)-total,low:parseFloat(d.l)-total,close:parseFloat(d.c)-total,volume:parseFloat(d.v||0)};
+      }else{
+        const res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
+        const json=await res.json();const c=json.data.ohlc[json.data.ohlc.length-1];
+        latest={timestamp:parseInt(c.timestamp),open:parseFloat(c.open),high:parseFloat(c.high),low:parseFloat(c.low),close:parseFloat(c.close),volume:parseFloat(c.volume)};
+      }
+      if(latest){
+        candleSeries.update({time:latest.timestamp,open:latest.open,high:latest.high,low:latest.low,close:latest.close});
+        if(globalCandles.length>0){
+          let lastLocal=globalCandles[globalCandles.length-1];
+          if(latest.timestamp===lastLocal.timestamp){
+            lastLocal.open=latest.open;lastLocal.high=latest.high;lastLocal.low=latest.low;lastLocal.close=latest.close;lastLocal.volume=latest.volume;
+          }else if(latest.timestamp>lastLocal.timestamp){
+            globalCandles.push({timestamp:latest.timestamp,open:latest.open,high:latest.high,low:latest.low,close:latest.close,volume:latest.volume||0});
+            if(globalCandles.length>500)globalCandles.shift();
+            renderDataBox();
+            lastClosedCandleTime=latest.timestamp;
+            analyzeWithAI(false);
+          }
         }
-
-        function formatDateTime(sec) {
-            const d = new Date(Number(sec) * 1000);
-            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
-        }
-
-        function saveApiKey() {
-            const key = document.getElementById('geminiKey').value.trim();
-            if (key) {
-                localStorage.setItem('gemini_api_key', key);
-                alert('✅ کلید جمینای ذخیره شد!');
-            }
-        }
-
-        function adjustOffset(val) {
-            goldUserFineTune = parseFloat((goldUserFineTune + val).toFixed(2));
-            document.getElementById('manualOffset').value = goldUserFineTune;
-            localStorage.setItem('gold_user_offset', goldUserFineTune);
-            loadData();
-        }
-
-        function saveManualOffset() {
-            goldUserFineTune = parseFloat(document.getElementById('manualOffset').value || '0.0');
-            localStorage.setItem('gold_user_offset', goldUserFineTune);
-            loadData();
-        }
-
-        async function getLiveSpotGoldReference() {
-            try {
-                const res = await fetch('https://api.gold-api.com/price/XAU');
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.price) return parseFloat(data.price);
-                }
-            } catch (e) {}
-            return null;
-        }
-
-        // ۱. دریافت دیتای طلا با کالیبراسیون دوگانه (خودکار + تراز دستی کاربر)
-        async function fetchRealGoldData(step) {
-            const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
-            const tf = tfMap[step] || '1m';
-            const url = `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
-
-            const [candlesRes, liveSpotPrice] = await Promise.all([
-                fetch(url).then(r => r.json()),
-                getLiveSpotGoldReference()
-            ]);
-
-            if (!Array.isArray(candlesRes)) throw new Error("خطا در سرور طلا");
-
-            const sortedCandles = candlesRes.sort((a, b) => parseInt(a.t) - parseInt(b.t));
-            const latestContractClose = parseFloat(sortedCandles[sortedCandles.length - 1].c);
-
-            if (liveSpotPrice && Math.abs(latestContractClose - liveSpotPrice) < 30) {
-                goldAutoOffset = latestContractClose - liveSpotPrice;
-            }
-
-            const totalOffset = goldAutoOffset - goldUserFineTune;
-
-            return sortedCandles.map(d => ({
-                timestamp: parseInt(d.t),
-                open: parseFloat(d.o) - totalOffset,
-                high: parseFloat(d.h) - totalOffset,
-                low: parseFloat(d.l) - totalOffset,
-                close: parseFloat(d.c) - totalOffset,
-                volume: parseFloat(d.v || 0)
-            }));
-        }
-
-        // ۲. دیتای کریپتو روی همان سرور Bitstamp (کاملاً دست‌نخورده)
-        async function fetchCryptoData(pair, step) {
-            const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
-            const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در سرور کریپتو");
-            const json = await res.json();
-            return json.data.ohlc.map(c => ({
-                timestamp: parseInt(c.timestamp),
-                open: parseFloat(c.open),
-                high: parseFloat(c.high),
-                low: parseFloat(c.low),
-                close: parseFloat(c.close),
-                volume: parseFloat(c.volume)
-            }));
-        }
-
-        async function loadData() {
-            if (liveTimer) clearInterval(liveTimer);
-            const symbol = document.getElementById('symbolSelect').value;
-            const step = document.getElementById('timeframe').value;
-            const status = document.getElementById('status');
-
-            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
-            status.style.color = '#f39c12';
-
-            try {
-                let candles = [];
-                if (symbol === 'REAL_GOLD') {
-                    candles = await fetchRealGoldData(step);
-                } else {
-                    candles = await fetchCryptoData(symbol, step);
-                }
-
-                globalCandles = candles;
-                const chartData = candles.map(c => ({
-                    time: c.timestamp,
-                    open: c.open,
-                    high: c.high,
-                    low: c.low,
-                    close: c.close
-                }));
-                candleSeries.setData(chartData);
-
-                lastClosedCandleTime = candles[candles.length - 1].timestamp;
-
-                // مرتب‌سازی متن ۵۰۰ کندل برای کپی
-                let text = "DateTime             | Open      | High      | Low       | Close     | Volume\n--------------------------------------------------------------------------------\n";
-                candles.forEach(c => {
-                    text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
-                });
-                document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (دقت ۱۰۰٪)';
-                status.style.color = '#2ecc71';
-
-                startLiveLoop(symbol, step);
-
-            } catch (err) {
-                status.innerText = '❌ خطا: ' + err.message;
-                status.style.color = '#e74c3c';
-            }
-        }
-
-        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون تاخیر)
-        function startLiveLoop(symbol, step) {
-            liveTimer = setInterval(async () => {
-                try {
-                    let latest = null;
-                    if (symbol === 'REAL_GOLD') {
-                        const totalOffset = goldAutoOffset - goldUserFineTune;
-                        const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
-                        const tf = tfMap[step] || '1m';
-                        const res = await fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
-                        const data = await res.json();
-                        data.sort((a, b) => parseInt(a.t) - parseInt(b.t));
-                        const d = data[data.length - 1];
-                        latest = {
-                            timestamp: parseInt(d.t),
-                            open: parseFloat(d.o) - totalOffset,
-                            high: parseFloat(d.h) - totalOffset,
-                            low: parseFloat(d.l) - totalOffset,
-                            close: parseFloat(d.c) - totalOffset
-                        };
-                    } else {
-                        const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
-                        const json = await res.json();
-                        const c = json.data.ohlc[json.data.ohlc.length - 1];
-                        latest = {
-                            timestamp: parseInt(c.timestamp),
-                            open: parseFloat(c.open),
-                            high: parseFloat(c.high),
-                            low: parseFloat(c.low),
-                            close: parseFloat(c.close)
-                        };
-                    }
-
-                    if (latest) {
-                        candleSeries.update({
-                            time: latest.timestamp,
-                            open: latest.open,
-                            high: latest.high,
-                            low: latest.low,
-                            close: latest.close
-                        });
-
-                        // اگر کندل قبلی بسته شد و کندل جدید باز شد:
-                        if (lastClosedCandleTime !== null && latest.timestamp > lastClosedCandleTime) {
-                            lastClosedCandleTime = latest.timestamp;
-                            console.log("کندل جدید ثبت شد! فراخوانی خودکار Gemini...");
-                            analyzeWithAI(false);
-                        }
-                    }
-                } catch(e) {}
-            }, 2000);
-        }
-
-        // هوش مصنوعی Gemini
-        async function analyzeWithAI(isManual = false) {
-            const apiKey = localStorage.getItem('gemini_api_key') || document.getElementById('geminiKey').value.trim();
-            const aiOutput = document.getElementById('aiOutput');
-            const aiStatus = document.getElementById('aiStatus');
-            const userPrompt = document.getElementById('userPrompt').value;
-
-            if (!apiKey) {
-                if (isManual) alert('لطفاً ابتدا کلید API جمینای را وارد کرده و ذخیره کنید.');
-                return;
-            }
-
-            aiStatus.innerText = '🤖 در حال تحلیل...';
-            aiStatus.style.color = '#f39c12';
-
-            const lastCandles = globalCandles.slice(-10).map(c => ({
-                Time: formatDateTime(c.timestamp),
-                Open: c.open, High: c.high, Low: c.low, Close: c.close
-            }));
-
-            const fullInstruction = `
-اطلاعات ۱۰ کندل اخیر بازار:
-${JSON.stringify(lastCandles, null, 2)}
-
-دستور تریدر:
-${userPrompt}
-
-لطفاً:
-1. تحلیل را کاملاً خلاصه، شفاف و به زبان فارسی بنویس.
-2. در انتهای متن حتماً یکی از این ۳ عبارت را قرار بده: [SIGNAL: BUY] یا [SIGNAL: SELL] یا [SIGNAL: WAIT]
-`;
-
-            try {
-                const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-                const response = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: fullInstruction }] }]
-                    })
-                });
-
-                const data = await response.json();
-                if (data.candidates && data.candidates[0]) {
-                    const reply = data.candidates[0].content.parts[0].text;
-                    aiOutput.innerText = reply;
-                    aiStatus.innerText = '✅ تحلیل جدید ثبت شد';
-                    aiStatus.style.color = '#2ecc71';
-                    drawSignalMarker(reply);
-                } else {
-                    throw new Error("پاسخی دریافت نشد.");
-                }
-            } catch (err) {
-                aiStatus.innerText = '❌ خطا در تحلیل';
-                aiStatus.style.color = '#e74c3c';
-            }
-        }
-
-        function drawSignalMarker(text) {
-            if (!lastClosedCandleTime) return;
-
-            if (text.includes('[SIGNAL: BUY]')) {
-                chartMarkers.push({
-                    time: lastClosedCandleTime,
-                    position: 'belowBar',
-                    color: '#00e676',
-                    shape: 'arrowUp',
-                    text: 'BUY (Gemini)'
-                });
-            } else if (text.includes('[SIGNAL: SELL]')) {
-                chartMarkers.push({
-                    time: lastClosedCandleTime,
-                    position: 'aboveBar',
-                    color: '#ef5350',
-                    shape: 'arrowDown',
-                    text: 'SELL (Gemini)'
-                });
-            }
-            candleSeries.setMarkers(chartMarkers);
-        }
-
-        function copyData() {
-            const dataBox = document.getElementById('dataBox');
-            if (!dataBox.value) return;
-            navigator.clipboard.writeText(dataBox.value).then(() => {
-                const btn = document.getElementById('copyBtn');
-                btn.innerText = '✅ ۵۰۰ کندل کپی شد!';
-                setTimeout(() => btn.innerText = 'کپی ۵۰۰ کندل', 2000);
-            });
-        }
-
-        window.addEventListener('load', () => {
-            initChart();
-            const savedKey = localStorage.getItem('gemini_api_key');
-            if (savedKey) document.getElementById('geminiKey').value = savedKey;
-            
-            document.getElementById('manualOffset').value = goldUserFineTune;
-            loadData();
-        });
-
-        window.addEventListener('resize', () => {
-            if (chart) chart.resize(document.getElementById('chart-container').clientWidth, document.getElementById('chart-container').clientHeight);
-        });
-    </script>
+      }
+    }catch(e){}
+  },2000);
+}
+async function analyzeWithAI(isManual=false){
+  const apiKey=localStorage.getItem('gemini_api_key')||document.getElementById('geminiKey').value.trim();
+  const aiOutput=document.getElementById('aiOutput');
+  const aiStatus=document.getElementById('aiStatus');
+  const customPrompt=document.getElementById('userPrompt').value.trim()||DEFAULT_PROMPT;
+  if(!apiKey){if(isManual)alert('اول کلید Gemini رو وارد و ذخیره کن');return;}
+  if(globalCandles.length===0)return;
+  aiStatus.innerText='🤖 در حال تحلیل 60 کندل...';aiStatus.style.color='#f39c12';
+  const last60=globalCandles.slice(-60);
+  const csvData=last60.map(c=>`${formatCSVDateTime(c.timestamp)} ${c.open.toFixed(2)} ${c.high.toFixed(2)} ${c.low.toFixed(2)} ${c.close.toFixed(2)} ${Math.round(c.volume||0)}`).join('\n');
+  const symbolName=getSymbolName(document.getElementById('symbolSelect').value);
+  const tfLabel=getTimeframeLabel(document.getElementById('timeframe').value);
+  const fullInstruction=`${customPrompt}\n\n--------------------------------\nSymbol: ${symbolName}\nTimeframe: ${tfLabel}\nData (60 last candles CSV - Date Time Open High Low Close Volume):\n${csvData}\n\nتو اکنون داده واقعی بالا را دریافت کردی. همین الان طبق چارچوب اجباری تحلیل کن و پاسخ را دقیقاً در ساختار خواسته شده بده. در انتهای پاسخ در یک خط جداگانه فقط برای سیستم یکی از تگ‌ها را اضافه کن: [SIGNAL: BUY] اگر سیگنال خرید، [SIGNAL: SELL] اگر فروش، [SIGNAL: WAIT] اگر No Trade.`;
+  try{
+    const endpoint=`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:fullInstruction}]}]})});
+    const data=await response.json();
+    if(data.error)throw new Error(data.error.message);
+    if(data.candidates && data.candidates[0] && data.candidates[0].content){
+      const reply=data.candidates[0].content.parts[0].text;
+      aiOutput.innerText=reply;
+      aiStatus.innerText='✅ تحلیل جدید ثبت شد';aiStatus.style.color='#2ecc71';
+      drawSignalMarker(reply);
+    }else{throw new Error("پاسخی دریافت نشد");}
+  }catch(err){aiStatus.innerText='❌ خطا در تحلیل';aiStatus.style.color='#e74c3c';if(isManual)aiOutput.innerText='خطا: '+err.message;}
+}
+function drawSignalMarker(text){
+  if(!lastClosedCandleTime)return;
+  let signal=null;
+  if(text.includes('[SIGNAL: BUY]'))signal='BUY';
+  else if(text.includes('[SIGNAL: SELL]'))signal='SELL';
+  else{
+    if(text.trim().startsWith('❌'))signal=null;
+    else{
+      const b1=text.indexOf('Buy Limit'),b2=text.indexOf('Buy Stop');
+      const s1=text.indexOf('Sell Limit'),s2=text.indexOf('Sell Stop');
+      let bi=999999,si=999999;
+      if(b1!==-1)bi=Math.min(bi,b1);if(b2!==-1)bi=Math.min(bi,b2);
+      if(s1!==-1)si=Math.min(si,s1);if(s2!==-1)si=Math.min(si,s2);
+      if(bi<999999||si<999999){signal=(bi<si)?'BUY':'SELL';}
+    }
+  }
+  if(signal==='BUY')chartMarkers.push({time:lastClosedCandleTime,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'BUY'});
+  else if(signal==='SELL')chartMarkers.push({time:lastClosedCandleTime,position:'aboveBar',color:'#ef5350',shape:'arrowDown',text:'SELL'});
+  else return;
+  candleSeries.setMarkers(chartMarkers);
+}
+function copyData(){
+  const b=document.getElementById('dataBox');if(!b.value)return;
+  navigator.clipboard.writeText(b.value).then(()=>{const btn=document.getElementById('copyBtn');btn.innerText='✅ کپی شد!';setTimeout(()=>btn.innerText='کپی 500 کندل',2000);});
+}
+window.addEventListener('load',()=>{
+  initChart();
+  const k=localStorage.getItem('gemini_api_key');if(k)document.getElementById('geminiKey').value=k;
+  document.getElementById('manualOffset').value=goldUserFineTune;
+  const sp=localStorage.getItem('custom_trader_prompt');
+  document.getElementById('userPrompt').value=sp?sp:DEFAULT_PROMPT;
+  loadData();
+});
+window.addEventListener('resize',()=>{if(chart)chart.resize(document.getElementById('chart-container').clientWidth,document.getElementById('chart-container').clientHeight);});
+</script>
 </body>
 </html>
