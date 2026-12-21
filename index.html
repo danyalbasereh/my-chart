@@ -3,8 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده طلا و ۵۰۰ کندل (بدون تاخیر)</title>
-    <!-- استفاده از نسخه پایدار و تضمینی کتابخانه چارت -->
+    <title>چارت زنده طلا و کریپتو + هوش مصنوعی Gemini</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -15,29 +14,42 @@
             display: flex; flex-direction: column; height: 100vh; overflow: hidden;
         }
         .toolbar {
-            background-color: #1e222d; padding: 10px 15px;
-            display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-            border-bottom: 1px solid #2a2e39;
+            background-color: #1e222d; padding: 8px 15px;
+            display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+            border-bottom: 1px solid #2a2e39; font-size: 13px;
         }
-        select, button {
+        select, input, button {
             background-color: #2a2e39; color: white; border: 1px solid #363c4e;
-            padding: 6px 12px; border-radius: 4px; font-family: inherit; font-size: 13px;
+            padding: 5px 10px; border-radius: 4px; font-family: inherit; font-size: 12px;
             cursor: pointer;
         }
+        input[type="text"], input[type="password"] { cursor: text; }
         .btn-fetch { background-color: #2962ff; }
-        .btn-copy { background-color: #26a69a; font-weight: bold; }
-        .btn-copy:hover { background-color: #2bbbad; }
-        .main-container { display: flex; flex: 1; height: calc(100vh - 55px); }
+        .btn-ai { background-color: #9c27b0; font-weight: bold; }
+        .btn-copy { background-color: #26a69a; }
+        
+        .main-container { display: flex; flex: 1; height: calc(100vh - 50px); }
         #chart-container { flex: 2; height: 100%; border-left: 1px solid #2a2e39; }
-        .data-container {
-            flex: 1; display: flex; flex-direction: column;
+        
+        .side-panel {
+            flex: 1.1; display: flex; flex-direction: column;
             background-color: #181b24; padding: 10px; min-width: 360px;
+            gap: 10px; overflow-y: auto;
         }
-        .data-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-        textarea {
+        .ai-card {
+            background-color: #1e222d; border: 1px solid #363c4e;
+            border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+        }
+        .ai-title { font-weight: bold; color: #e1bee7; display: flex; justify-content: space-between; }
+        #aiOutput {
+            background-color: #0f1117; color: #f1f8e9; border: 1px solid #2a2e39;
+            border-radius: 4px; padding: 10px; font-size: 12px; line-height: 1.6;
+            min-height: 130px; max-height: 200px; overflow-y: auto; white-space: pre-wrap;
+        }
+        textarea.data-box {
             flex: 1; background-color: #0f1117; color: #00e676; border: 1px solid #2a2e39;
-            border-radius: 4px; padding: 10px; font-family: 'Courier New', monospace; font-size: 11px;
-            resize: none; direction: ltr; white-space: pre;
+            border-radius: 4px; padding: 8px; font-family: monospace; font-size: 10px;
+            resize: none; direction: ltr; white-space: pre; min-height: 120px;
         }
         #status { font-size: 12px; margin-right: auto; font-weight: bold; }
     </style>
@@ -45,9 +57,9 @@
 <body>
 
     <div class="toolbar">
-        <label>نماد معاملاتی:</label>
+        <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="paxgusd">طلای جهانی (XAU / USD)</option>
+            <option value="GOLD">طلای جهانی واقعی (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -58,33 +70,47 @@
             <option value="60">1 دقیقه</option>
             <option value="300">5 دقیقه</option>
             <option value="900">15 دقیقه</option>
-            <option value="1800">30 دقیقه</option>
             <option value="3600">1 ساعته</option>
-            <option value="14400">4 ساعته</option>
             <option value="86400">1 روزه</option>
         </select>
 
-        <button class="btn-fetch" onclick="loadData()">بروزرسانی داده‌ها</button>
+        <input type="password" id="geminiKey" placeholder="کلید Gemini API" style="width: 170px;">
+        <button onclick="saveApiKey()">ذخیره کلید</button>
+
+        <button class="btn-ai" onclick="analyzeWithAI(true)">🤖 تحلیل الان با AI</button>
         <div id="status">در حال اتصال...</div>
     </div>
 
     <div class="main-container">
         <div id="chart-container"></div>
-        <div class="data-container">
-            <div class="data-header">
-                <span>📋 دیتای ۵۰۰ کندل اخیر</span>
-                <button class="btn-copy" id="copyBtn" onclick="copyData()">📋 کپی تمام داده‌ها (Copy)</button>
+        
+        <div class="side-panel">
+            <div class="ai-card">
+                <div class="ai-title">
+                    <span>🧠 تحلیل زنده Gemini (بعد هر کندل)</span>
+                    <span id="aiStatus" style="font-size: 11px; color: #aaa;">آماده</span>
+                </div>
+                
+                <label style="font-size: 11px;">پرامپت و استراتژی شما:</label>
+                <input type="text" id="userPrompt" value="به عنوان یک تریدر حرفه‌ای، روند، الگوی کندلی و سیگنال خرید/فروش، حد ضرر و حد سود را کوتاه بگو.">
+                
+                <div id="aiOutput">کلید API جمینای خود را وارد کرده و ذخیره کنید تا تحلیل هوشمند ثبت شود.</div>
             </div>
-            <textarea id="dataBox" readonly placeholder="در حال دریافت داده‌ها..."></textarea>
+
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 12px; font-weight: bold;">📋 دیتای ۵۰۰ کندل</span>
+                <button class="btn-copy" id="copyBtn" onclick="copyData()">کپی ۵۰۰ کندل</button>
+            </div>
+            <textarea id="dataBox" class="data-box" readonly placeholder="داده‌ها..."></textarea>
         </div>
     </div>
 
     <script>
-        let chart = null;
-        let candleSeries = null;
-        let liveTimer = null;
+        let chart, candleSeries, liveTimer;
+        let globalCandles = [];
+        let lastClosedCandleTime = null;
+        let chartMarkers = [];
 
-        // تابع ساخت مطمئن چارت
         function initChart() {
             const container = document.getElementById('chart-container');
             chart = LightweightCharts.createChart(container, {
@@ -93,147 +119,262 @@
                 timeScale: { timeVisible: true, secondsVisible: false }
             });
 
-            // سازگاری کامل با تمام نسخه‌های تریدینگ‌ویو
-            if (typeof chart.addCandlestickSeries === 'function') {
-                candleSeries = chart.addCandlestickSeries({
-                    upColor: '#26a69a', downColor: '#ef5350',
-                    borderVisible: false,
-                    wickUpColor: '#26a69a', wickDownColor: '#ef5350'
-                });
-            } else if (typeof chart.addSeries === 'function') {
-                candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
-                    upColor: '#26a69a', downColor: '#ef5350',
-                    borderVisible: false,
-                    wickUpColor: '#26a69a', wickDownColor: '#ef5350'
-                });
+            candleSeries = chart.addCandlestickSeries({
+                upColor: '#26a69a', downColor: '#ef5350',
+                borderVisible: false,
+                wickUpColor: '#26a69a', wickDownColor: '#ef5350'
+            });
+        }
+
+        function formatDateTime(sec) {
+            const d = new Date(Number(sec) * 1000);
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+        }
+
+        function saveApiKey() {
+            const key = document.getElementById('geminiKey').value.trim();
+            if (key) {
+                localStorage.setItem('gemini_api_key', key);
+                alert('✅ کلید جمینای ذخیره شد!');
             }
         }
 
-        // تاریخ و ساعت محلی کاملاً منظم و ستون‌بندی شده
-        function formatDateTime(timestampSec) {
-            const d = new Date(Number(timestampSec) * 1000);
-            const Y = d.getFullYear();
-            const M = String(d.getMonth() + 1).padStart(2, '0');
-            const D = String(d.getDate()).padStart(2, '0');
-            const h = String(d.getHours()).padStart(2, '0');
-            const m = String(d.getMinutes()).padStart(2, '0');
-            const s = String(d.getSeconds()).padStart(2, '0');
-            return `${Y}-${M}-${D} ${h}:${m}:${s}`;
+        // ۱. دریافت دیتای طلا از KuCoin با قیمت دقیق انس جهانی
+        async function fetchGoldCandles(step) {
+            const tfMap = { '60':'1min', '300':'5min', '900':'15min', '3600':'1hour', '86400':'1day' };
+            const kuTf = tfMap[step] || '1min';
+            const url = `https://api.kucoin.com/api/v1/market/candles?type=${kuTf}&symbol=PAXG-USDT`;
+
+            const res = await fetch(url);
+            if (!res.ok) throw new Error("خطا در سرور طلا");
+            const json = await res.json();
+            
+            // داده‌های کوکوین برعکس است (از جدید به قدیم)؛ برعکس می‌کنیم تا به ترتیب زمان شود
+            return json.data.slice(0, 500).reverse().map(d => ({
+                timestamp: parseInt(d[0]),
+                open: parseFloat(d[1]),
+                close: parseFloat(d[2]),
+                high: parseFloat(d[3]),
+                low: parseFloat(d[4]),
+                volume: parseFloat(d[5])
+            }));
+        }
+
+        // ۲. دریافت دیتای کریپتو از همان سرور موفق Bitstamp
+        async function fetchCryptoCandles(pair, step) {
+            const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error("خطا در سرور کریپتو");
+            const json = await res.json();
+            
+            return json.data.ohlc.map(c => ({
+                timestamp: parseInt(c.timestamp),
+                open: parseFloat(c.open),
+                high: parseFloat(c.high),
+                low: parseFloat(c.low),
+                close: parseFloat(c.close),
+                volume: parseFloat(c.volume)
+            }));
         }
 
         async function loadData() {
             if (liveTimer) clearInterval(liveTimer);
-
-            const pair = document.getElementById('symbolSelect').value;
+            const symbol = document.getElementById('symbolSelect').value;
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
+            status.innerText = '⏳ در حال بارگذاری ۵۰۰ کندل...';
             status.style.color = '#f39c12';
 
             try {
-                const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
-                const res = await fetch(url);
-                if (!res.ok) throw new Error("HTTP " + res.status);
-
-                const json = await res.json();
-                if (!json.data || !json.data.ohlc || json.data.ohlc.length === 0) {
-                    throw new Error("داده‌ای یافت نشد");
+                let candles = [];
+                if (symbol === 'GOLD') {
+                    candles = await fetchGoldCandles(step);
+                } else {
+                    candles = await fetchCryptoCandles(symbol, step);
                 }
 
-                const rawCandles = json.data.ohlc;
-
-                // ۱. تنظیم چارت بدون تاخیر
-                const chartData = rawCandles.map(c => ({
-                    time: parseInt(c.timestamp),
-                    open: parseFloat(c.open),
-                    high: parseFloat(c.high),
-                    low: parseFloat(c.low),
-                    close: parseFloat(c.close)
+                globalCandles = candles;
+                const chartData = candles.map(c => ({
+                    time: c.timestamp,
+                    open: c.open,
+                    high: c.high,
+                    low: c.low,
+                    close: c.close
                 }));
+                candleSeries.setData(chartData);
 
-                if (candleSeries) {
-                    candleSeries.setData(chartData);
-                }
+                lastClosedCandleTime = candles[candles.length - 1].timestamp;
 
-                // ۲. چیدمان متن جدول به شکل بسیار منظم و دقیق برای کپی
-                let textLines = ["DateTime             | Open      | High      | Low       | Close     | Volume"];
-                textLines.push("--------------------------------------------------------------------------------");
-
-                rawCandles.forEach(c => {
-                    const t = formatDateTime(c.timestamp);
-                    const o = parseFloat(c.open).toFixed(2).padStart(9);
-                    const h = parseFloat(c.high).toFixed(2).padStart(9);
-                    const l = parseFloat(c.low).toFixed(2).padStart(9);
-                    const cl = parseFloat(c.close).toFixed(2).padStart(9);
-                    const v = parseFloat(c.volume).toFixed(2).padStart(8);
-                    textLines.push(`${t} | ${o} | ${h} | ${l} | ${cl} | ${v}`);
+                // مرتب‌سازی متن ۵۰۰ کندل
+                let text = "DateTime             | Open      | High      | Low       | Close     | Volume\n--------------------------------------------------------------------------------\n";
+                candles.forEach(c => {
+                    text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
-
-                document.getElementById('dataBox').value = textLines.join('\n');
-                status.innerText = '🟢 متصل شد (۵۰۰ کندل زنده و بدون تاخیر)';
+                document.getElementById('dataBox').value = text;
+                status.innerText = '🟢 متصل و زنده (بدون تاخیر)';
                 status.style.color = '#2ecc71';
 
-                // ۳. آپدیت زنده کندل جاری هر ۲ ثانیه (رفع قطعی تاخیر ۲ کندلی)
-                startLiveEngine(pair, step);
+                startLiveLoop(symbol, step);
 
             } catch (err) {
-                console.error(err);
                 status.innerText = '❌ خطا: ' + err.message;
                 status.style.color = '#e74c3c';
             }
         }
 
-        // سیستم آپدیت زنده کندل جاری بازار
-        function startLiveEngine(pair, step) {
+        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون ۲ کندل تاخیر)
+        function startLiveLoop(symbol, step) {
             liveTimer = setInterval(async () => {
                 try {
-                    const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=2`;
-                    const res = await fetch(url);
-                    if (res.ok) {
+                    let latest = null;
+                    if (symbol === 'GOLD') {
+                        const tfMap = { '60':'1min', '300':'5min', '900':'15min', '3600':'1hour', '86400':'1day' };
+                        const kuTf = tfMap[step] || '1min';
+                        const res = await fetch(`https://api.kucoin.com/api/v1/market/candles?type=${kuTf}&symbol=PAXG-USDT`);
+                        const json = await res.json();
+                        const d = json.data[0];
+                        latest = {
+                            timestamp: parseInt(d[0]),
+                            open: parseFloat(d[1]),
+                            close: parseFloat(d[2]),
+                            high: parseFloat(d[3]),
+                            low: parseFloat(d[4])
+                        };
+                    } else {
+                        const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
                         const json = await res.json();
                         const list = json.data.ohlc;
-                        const last = list[list.length - 1];
-                        if (candleSeries) {
-                            candleSeries.update({
-                                time: parseInt(last.timestamp),
-                                open: parseFloat(last.open),
-                                high: parseFloat(last.high),
-                                low: parseFloat(last.low),
-                                close: parseFloat(last.close)
-                            });
+                        const c = list[list.length - 1];
+                        latest = {
+                            timestamp: parseInt(c.timestamp),
+                            open: parseFloat(c.open),
+                            close: parseFloat(c.close),
+                            high: parseFloat(c.high),
+                            low: parseFloat(c.low)
+                        };
+                    }
+
+                    if (latest) {
+                        candleSeries.update({
+                            time: latest.timestamp,
+                            open: latest.open,
+                            high: latest.high,
+                            low: latest.low,
+                            close: latest.close
+                        });
+
+                        // اگر کندل قبلی بسته شد و کندل جدید باز شد:
+                        if (lastClosedCandleTime !== null && latest.timestamp > lastClosedCandleTime) {
+                            lastClosedCandleTime = latest.timestamp;
+                            console.log("کندل جدید باز شد! اجرای خودکار Gemini...");
+                            analyzeWithAI(false);
                         }
                     }
                 } catch(e) {}
             }, 2000);
         }
 
+        // هوش مصنوعی Gemini
+        async function analyzeWithAI(isManual = false) {
+            const apiKey = localStorage.getItem('gemini_api_key') || document.getElementById('geminiKey').value.trim();
+            const aiOutput = document.getElementById('aiOutput');
+            const aiStatus = document.getElementById('aiStatus');
+            const userPrompt = document.getElementById('userPrompt').value;
+
+            if (!apiKey) {
+                if (isManual) alert('لطفاً ابتدا کلید API جمینای را وارد کرده و ذخیره کنید.');
+                return;
+            }
+
+            aiStatus.innerText = '🤖 در حال تحلیل...';
+            aiStatus.style.color = '#f39c12';
+
+            const lastCandles = globalCandles.slice(-10).map(c => ({
+                Time: formatDateTime(c.timestamp),
+                Open: c.open, High: c.high, Low: c.low, Close: c.close
+            }));
+
+            const fullInstruction = `
+اطلاعات ۱۰ کندل اخیر بازار:
+${JSON.stringify(lastCandles, null, 2)}
+
+دستور تریدر:
+${userPrompt}
+
+لطفاً:
+1. تحلیل را کاملاً خلاصه و شفاف به زبان فارسی بنویس.
+2. در انتها حتماً یکی از این ۳ عبارت را قرار بده: [SIGNAL: BUY] یا [SIGNAL: SELL] یا [SIGNAL: WAIT]
+`;
+
+            try {
+                const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: fullInstruction }] }]
+                    })
+                });
+
+                const data = await response.json();
+                if (data.candidates && data.candidates[0]) {
+                    const reply = data.candidates[0].content.parts[0].text;
+                    aiOutput.innerText = reply;
+                    aiStatus.innerText = '✅ تحلیل جدید ثبت شد';
+                    aiStatus.style.color = '#2ecc71';
+                    drawSignalMarker(reply);
+                } else {
+                    throw new Error("پاسخی دریافت نشد.");
+                }
+            } catch (err) {
+                aiStatus.innerText = '❌ خطا در تحلیل';
+                aiStatus.style.color = '#e74c3c';
+            }
+        }
+
+        function drawSignalMarker(text) {
+            if (!lastClosedCandleTime) return;
+
+            if (text.includes('[SIGNAL: BUY]')) {
+                chartMarkers.push({
+                    time: lastClosedCandleTime,
+                    position: 'belowBar',
+                    color: '#00e676',
+                    shape: 'arrowUp',
+                    text: 'BUY (Gemini)'
+                });
+            } else if (text.includes('[SIGNAL: SELL]')) {
+                chartMarkers.push({
+                    time: lastClosedCandleTime,
+                    position: 'aboveBar',
+                    color: '#ef5350',
+                    shape: 'arrowDown',
+                    text: 'SELL (Gemini)'
+                });
+            }
+            candleSeries.setMarkers(chartMarkers);
+        }
+
         function copyData() {
             const dataBox = document.getElementById('dataBox');
             if (!dataBox.value) return;
-
             navigator.clipboard.writeText(dataBox.value).then(() => {
                 const btn = document.getElementById('copyBtn');
                 btn.innerText = '✅ ۵۰۰ کندل کپی شد!';
-                btn.style.backgroundColor = '#00e676';
-                setTimeout(() => {
-                    btn.innerText = '📋 کپی تمام داده‌ها (Copy)';
-                    btn.style.backgroundColor = '#26a69a';
-                }, 2000);
+                setTimeout(() => btn.innerText = 'کپی ۵۰۰ کندل', 2000);
             });
         }
 
-        // شروع به کار برنامه
         window.addEventListener('load', () => {
             initChart();
+            const savedKey = localStorage.getItem('gemini_api_key');
+            if (savedKey) document.getElementById('geminiKey').value = savedKey;
             loadData();
         });
 
         window.addEventListener('resize', () => {
-            if (chart) {
-                const container = document.getElementById('chart-container');
-                chart.resize(container.clientWidth, container.clientHeight);
-            }
+            if (chart) chart.resize(document.getElementById('chart-container').clientWidth, document.getElementById('chart-container').clientHeight);
         });
     </script>
 </body>
