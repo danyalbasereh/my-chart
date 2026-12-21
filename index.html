@@ -203,7 +203,7 @@ function formatDateTime(sec){const d=new Date(Number(sec)*1000);return `${d.getF
 function formatCSVDateTime(sec){const d=new Date(Number(sec)*1000);return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
 function getSymbolName(v){if(v==='REAL_GOLD')return 'XAUUSD';if(v==='btcusd')return 'BTCUSD';if(v==='ethusd')return 'ETHUSD';if(v==='eurusd')return 'EURUSD';return v;}
 function getTimeframeLabel(s){if(s==='60')return 'M1 (1 Minute)';if(s==='300')return 'M5 (5 Minute)';if(s==='900')return 'M15 (15 Minute)';if(s==='3600')return 'H1 (1 Hour)';if(s==='86400')return 'D1 (Daily)';return s;}
-function saveApiKey(){const k=document.getElementById('geminiKey').value.trim();if(k){localStorage.setItem('gemini_api_key',k);alert('✅ کلید ذخیره شد!');}}
+function saveApiKey(){const k=document.getElementById('geminiKey').value.trim();if(k){localStorage.setItem('gemini_api_key',k);localStorage.removeItem('gemini_working_model');alert('✅ کلید ذخیره شد!');}}
 function adjustOffset(v){goldUserFineTune=parseFloat((goldUserFineTune+v).toFixed(2));document.getElementById('manualOffset').value=goldUserFineTune;localStorage.setItem('gold_user_offset',goldUserFineTune);loadData();}
 function saveManualOffset(){goldUserFineTune=parseFloat(document.getElementById('manualOffset').value||'0');localStorage.setItem('gold_user_offset',goldUserFineTune);loadData();}
 function saveCustomPrompt(){localStorage.setItem('custom_trader_prompt',document.getElementById('userPrompt').value);alert('✅ پرامپت ذخیره شد!');}
@@ -287,42 +287,107 @@ function startLiveLoop(symbol,step){
   },2000);
 }
 
-// تابع مستقیم و ضد خطا برای فراخوانی فقط مدل‌های رسمی و پایدار گوگل
-async function callGeminiApi(apiKey, textPrompt) {
-  // لیست مدل‌های رسمی و کاملاً فعال با ترتیب اولویت
-  const stableModels = [
-    'gemini-1.5-flash',
-    'gemini-1.5-flash-8b',
-    'gemini-2.0-flash',
-    'gemini-1.5-pro'
+// تابع تست یک مدل اختصاصی روی هر دو نسخه API
+async function testSingleModel(modelFullName, apiKey, textPrompt) {
+  const cleanName = modelFullName.startsWith('models/') ? modelFullName : `models/${modelFullName}`;
+  const endpoints = [
+    `https://generativelanguage.googleapis.com/v1beta/${cleanName}:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1/${cleanName}:generateContent?key=${apiKey}`
   ];
 
-  let lastError = "";
-
-  for (let model of stableModels) {
+  let err = "";
+  for (let url of endpoints) {
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const res = await fetch(endpoint, {
+      const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: textPrompt }] }]
-        })
+        body: JSON.stringify({ contents: [{ parts: [{ text: textPrompt }] }] })
       });
-
       const data = await res.json();
       if (res.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
         return data.candidates[0].content.parts[0].text;
       }
-      if (data.error) {
-        lastError = data.error.message;
-      }
-    } catch (e) {
-      lastError = e.message;
+      if (data.error) err = data.error.message;
+    } catch(e) {
+      err = e.message;
+    }
+  }
+  throw new Error(err || "خطا در برقراری ارتباط");
+}
+
+// سیستم انتخاب هوشمند و قطعی مدل‌های متنی فعال
+async function callGeminiApi(apiKey, textPrompt) {
+  // ۱. اگر قبلاً مدلی با موفقیت تست شده، از همان استفاده کن
+  const cachedModel = localStorage.getItem('gemini_working_model');
+  if (cachedModel) {
+    try {
+      return await testSingleModel(cachedModel, apiKey, textPrompt);
+    } catch(e) {
+      localStorage.removeItem('gemini_working_model');
     }
   }
 
-  throw new Error(lastError || "پاسخی از مدل‌های رسمی Gemini دریافت نشد.");
+  let validCandidates = [];
+
+  // ۲. استعلام زنده مدل‌های فعال اکانت شما از سرور گوگل
+  try {
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    if (listRes.ok) {
+      const listData = await listRes.json();
+      if (listData.models && Array.isArray(listData.models)) {
+        // فیلتر کردن تمام مدل‌های نامربوط (صدا، ویس، پیش‌نمایش آزمایشی، تصویر)
+        validCandidates = listData.models.filter(m => {
+          const name = m.name.toLowerCase();
+          const methods = m.supportedGenerationMethods || [];
+          return methods.includes('generateContent') &&
+                 !name.includes('tts') &&
+                 !name.includes('audio') &&
+                 !name.includes('embed') &&
+                 !name.includes('image') &&
+                 !name.includes('aqa') &&
+                 !name.includes('2.5-flash'); // حذف مدل آزمایشی منقضی شده
+        }).map(m => m.name);
+
+        // مرتب‌سازی بر اساس قدرت و سرعت: اولویت با 2.0-flash و 1.5-flash
+        validCandidates.sort((a, b) => {
+          const priority = (name) => {
+            if (name.includes('2.0-flash')) return 1;
+            if (name.includes('1.5-flash')) return 2;
+            if (name.includes('flash')) return 3;
+            if (name.includes('pro')) return 4;
+            return 5;
+          };
+          return priority(a) - priority(b);
+        });
+      }
+    }
+  } catch(e) {}
+
+  // ۳. در صورتی که به هر دلیلی لیست استعلام نشد، از لیست مطمئن زیر تست شود
+  if (validCandidates.length === 0) {
+    validCandidates = [
+      'models/gemini-2.0-flash',
+      'models/gemini-2.0-flash-exp',
+      'models/gemini-1.5-flash-latest',
+      'models/gemini-1.5-flash-002',
+      'models/gemini-1.5-flash-001',
+      'models/gemini-1.5-flash'
+    ];
+  }
+
+  // ۴. تست مدل‌ها تا رسیدن به اولین پاسخ موفق
+  let lastErrorMsg = "";
+  for (let model of validCandidates) {
+    try {
+      const responseText = await testSingleModel(model, apiKey, textPrompt);
+      localStorage.setItem('gemini_working_model', model); // ذخیره مدل برنده
+      return responseText;
+    } catch(err) {
+      lastErrorMsg = err.message;
+    }
+  }
+
+  throw new Error(lastErrorMsg || "هیچ‌کدام از مدل‌های فعال پاسخ ندادند.");
 }
 
 async function analyzeWithAI(isManual=false){
