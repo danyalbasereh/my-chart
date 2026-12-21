@@ -59,7 +59,7 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="GOLD">طلای جهانی (XAU / USD)</option>
+            <option value="GOLD">طلای جهانی دقیق (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -139,52 +139,32 @@
             }
         }
 
-        // دریافت دیتای طلا با سیستم پشتیبان دوگانه ضد فیلتر
+        // ۱. دریافت دیتای دقیق و رسمی طلا از Bitfinex (Tether Gold دقیقاً منطبق بر اونس طلا)
         async function fetchGoldData(step) {
-            const kIntervalMap = { '60':'1', '300':'5', '900':'15', '3600':'60', '86400':'1440' };
-            const kInt = kIntervalMap[step] || '1';
+            const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1D' };
+            const tf = tfMap[step] || '1m';
+            const url = `https://api-pub.bitfinex.com/v2/candles/trade:${tf}:tXAUT:USD/hist?limit=500`;
 
-            // تلاش اول: سرور اروپایی Kraken
-            try {
-                const res = await fetch(`https://api.kraken.com/0/public/OHLC?pair=PAXGUSD&interval=${kInt}`);
-                if (res.ok) {
-                    const json = await res.json();
-                    if (json.result) {
-                        const pairKey = Object.keys(json.result).find(k => k !== 'last');
-                        if (pairKey && json.result[pairKey].length > 0) {
-                            return json.result[pairKey].slice(-500).map(d => ({
-                                timestamp: parseInt(d[0]),
-                                open: parseFloat(d[1]),
-                                high: parseFloat(d[2]),
-                                low: parseFloat(d[3]),
-                                close: parseFloat(d[4]),
-                                volume: parseFloat(d[6])
-                            }));
-                        }
-                    }
-                }
-            } catch(e) {
-                console.warn("سوئیچ به سرور دوم طلا...");
-            }
+            const res = await fetch(url);
+            if (!res.ok) throw new Error("خطا در دریافت قیمت طلا");
+            const data = await res.json();
 
-            // تلاش دوم (پشتیبان تضمینی): سرور Bitstamp
-            const res2 = await fetch(`https://www.bitstamp.net/api/v2/ohlc/paxgusd/?step=${step}&limit=500`);
-            const json2 = await res2.json();
-            return json2.data.ohlc.map(c => ({
-                timestamp: parseInt(c.timestamp),
-                open: parseFloat(c.open),
-                high: parseFloat(c.high),
-                low: parseFloat(c.low),
-                close: parseFloat(c.close),
-                volume: parseFloat(c.volume)
+            // داده‌های بیت‌فینکس: [MTS, OPEN, CLOSE, HIGH, LOW, VOLUME]
+            return data.slice().reverse().map(d => ({
+                timestamp: Math.floor(d[0] / 1000),
+                open: parseFloat(d[1]),
+                close: parseFloat(d[2]),
+                high: parseFloat(d[3]),
+                low: parseFloat(d[4]),
+                volume: parseFloat(d[5])
             }));
         }
 
-        // دریافت دیتای کریپتو از Bitstamp (همان سروری که عالی کار می‌کرد)
+        // ۲. دریافت دیتای کریپتو از همان سرور موفق Bitstamp (دست‌نخورده)
         async function fetchCryptoData(pair, step) {
             const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در ارتباط با سرور");
+            if (!res.ok) throw new Error("خطا در دریافت دیتای کریپتو");
             const json = await res.json();
             return json.data.ohlc.map(c => ({
                 timestamp: parseInt(c.timestamp),
@@ -225,13 +205,13 @@
 
                 lastClosedCandleTime = candles[candles.length - 1].timestamp;
 
-                // مرتب‌سازی متن ۵۰۰ کندل
+                // مرتب‌سازی متن ۵۰۰ کندل برای کپی
                 let text = "DateTime             | Open      | High      | Low       | Close     | Volume\n--------------------------------------------------------------------------------\n";
                 candles.forEach(c => {
                     text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
                 document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (بدون تاخیر)';
+                status.innerText = '🟢 متصل و زنده (قیمت دقیق طلا)';
                 status.style.color = '#2ecc71';
 
                 startLiveLoop(symbol, step);
@@ -242,14 +222,24 @@
             }
         }
 
-        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون ۲ کندل تاخیر)
+        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون تاخیر)
         function startLiveLoop(symbol, step) {
             liveTimer = setInterval(async () => {
                 try {
                     let latest = null;
                     if (symbol === 'GOLD') {
-                        const goldList = await fetchGoldData(step);
-                        latest = goldList[goldList.length - 1];
+                        const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1D' };
+                        const tf = tfMap[step] || '1m';
+                        const res = await fetch(`https://api-pub.bitfinex.com/v2/candles/trade:${tf}:tXAUT:USD/hist?limit=1`);
+                        const data = await res.json();
+                        const d = data[0];
+                        latest = {
+                            timestamp: Math.floor(d[0] / 1000),
+                            open: parseFloat(d[1]),
+                            close: parseFloat(d[2]),
+                            high: parseFloat(d[3]),
+                            low: parseFloat(d[4])
+                        };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
                         const json = await res.json();
