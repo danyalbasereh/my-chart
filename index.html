@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت زنده طلا و کریپتو + هوش مصنوعی Gemini</title>
+    <title>چارت زنده فارکس و طلا (XAUUSD) + هوش مصنوعی Gemini</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -57,9 +57,9 @@
 <body>
 
     <div class="toolbar">
-        <label>نماد:</label>
+        <label>نماد معاملاتی:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="GOLD">طلای جهانی واقعی (XAU / USD)</option>
+            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -139,24 +139,26 @@
             }
         }
 
-        // ۱. دریافت دیتای زنده و واقعی طلا از سرور پرحجم Gate.io (بدون مسدودی و CORS باز)
-        async function fetchGoldData(step) {
-            const gateTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
-            const gateTf = gateTfMap[step] || '1m';
-            const url = `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=PAXG_USDT&interval=${gateTf}&limit=500`;
+        // ۱. دریافت دیتای دقیق انس جهانی فارکس (XAU/USD) - کاملاً منطبق بر تریدینگ‌ویو
+        async function fetchRealGoldData(step) {
+            const bingxTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
+            const tf = bingxTfMap[step] || '1m';
+            const url = `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=XAU-USDT&interval=${tf}&limit=500`;
 
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در دریافت قیمت طلا");
-            const data = await res.json();
+            if (!res.ok) throw new Error("خطا در سرور طلای فارکس");
+            const json = await res.json();
+            
+            if (!json.data || json.data.length === 0) throw new Error("داده طلای فارکس خالی است");
 
-            // داده‌های Gate: [زمان, حجم_ارزی, بسته, سقف, کف, باز, حجم_پایه]
-            return data.map(d => ({
-                timestamp: parseInt(d[0]),
-                open: parseFloat(d[5]),
-                high: parseFloat(d[3]),
-                low: parseFloat(d[4]),
-                close: parseFloat(d[2]),
-                volume: parseFloat(d[1])
+            // مرتب‌سازی از قدیم به جدید
+            return json.data.map(d => ({
+                timestamp: Math.floor(Number(d.time) / 1000),
+                open: parseFloat(d.open),
+                high: parseFloat(d.high),
+                low: parseFloat(d.low),
+                close: parseFloat(d.close),
+                volume: parseFloat(d.volume || 0)
             })).sort((a, b) => a.timestamp - b.timestamp);
         }
 
@@ -182,13 +184,13 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال بارگذاری ۵۰۰ کندل...';
+            status.innerText = '⏳ در حال دریافت دیتای دقیق...';
             status.style.color = '#f39c12';
 
             try {
                 let candles = [];
-                if (symbol === 'GOLD') {
-                    candles = await fetchGoldData(step);
+                if (symbol === 'REAL_GOLD') {
+                    candles = await fetchRealGoldData(step);
                 } else {
                     candles = await fetchCryptoData(symbol, step);
                 }
@@ -222,24 +224,25 @@
             }
         }
 
-        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون ۲ کندل تاخیر)
+        // آپدیت زنده کندل جاری هر ۲ ثانیه (بدون تاخیر)
         function startLiveLoop(symbol, step) {
             liveTimer = setInterval(async () => {
                 try {
                     let latest = null;
-                    if (symbol === 'GOLD') {
-                        const gateTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
-                        const gateTf = gateTfMap[step] || '1m';
-                        const res = await fetch(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=PAXG_USDT&interval=${gateTf}&limit=2`);
-                        const data = await res.json();
-                        data.sort((a, b) => parseInt(a[0]) - parseInt(b[0]));
-                        const d = data[data.length - 1];
+                    if (symbol === 'REAL_GOLD') {
+                        const bingxTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
+                        const tf = bingxTfMap[step] || '1m';
+                        const res = await fetch(`https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=XAU-USDT&interval=${tf}&limit=2`);
+                        const json = await res.json();
+                        const list = json.data;
+                        list.sort((a, b) => Number(a.time) - Number(b.time));
+                        const d = list[list.length - 1];
                         latest = {
-                            timestamp: parseInt(d[0]),
-                            open: parseFloat(d[5]),
-                            high: parseFloat(d[3]),
-                            low: parseFloat(d[4]),
-                            close: parseFloat(d[2])
+                            timestamp: Math.floor(Number(d.time) / 1000),
+                            open: parseFloat(d.open),
+                            high: parseFloat(d.high),
+                            low: parseFloat(d.low),
+                            close: parseFloat(d.close)
                         };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
