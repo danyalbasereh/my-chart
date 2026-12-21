@@ -139,26 +139,26 @@
             }
         }
 
-        // ۱. دریافت دیتای دقیق انس جهانی فارکس (XAU/USD) - کاملاً منطبق بر تریدینگ‌ویو
+        // ۱. دریافت دیتای طلای واقعی جهانی (XAU/USD) - کاملاً دقیق و منطبق بر فارکس
         async function fetchRealGoldData(step) {
-            const bingxTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
-            const tf = bingxTfMap[step] || '1m';
-            const url = `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=XAU-USDT&interval=${tf}&limit=500`;
+            const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
+            const tf = tfMap[step] || '1m';
+            
+            // سرور فیوچرز Gate.io با شاخص طلای جهانی و بدون مشکل CORS
+            const url = `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
 
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در سرور طلای فارکس");
-            const json = await res.json();
-            
-            if (!json.data || json.data.length === 0) throw new Error("داده طلای فارکس خالی است");
+            if (!res.ok) throw new Error("خطا در ارتباط با سرور طلا");
+            const data = await res.json();
 
-            // مرتب‌سازی از قدیم به جدید
-            return json.data.map(d => ({
-                timestamp: Math.floor(Number(d.time) / 1000),
-                open: parseFloat(d.open),
-                high: parseFloat(d.high),
-                low: parseFloat(d.low),
-                close: parseFloat(d.close),
-                volume: parseFloat(d.volume || 0)
+            // ساختار دیتای Gate: { t, v, c, h, l, o }
+            return data.map(d => ({
+                timestamp: parseInt(d.t),
+                open: parseFloat(d.o),
+                high: parseFloat(d.h),
+                low: parseFloat(d.l),
+                close: parseFloat(d.c),
+                volume: parseFloat(d.v || 0)
             })).sort((a, b) => a.timestamp - b.timestamp);
         }
 
@@ -184,7 +184,7 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت دیتای دقیق...';
+            status.innerText = '⏳ در حال بارگذاری ۵۰۰ کندل...';
             status.style.color = '#f39c12';
 
             try {
@@ -230,19 +230,18 @@
                 try {
                     let latest = null;
                     if (symbol === 'REAL_GOLD') {
-                        const bingxTfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
-                        const tf = bingxTfMap[step] || '1m';
-                        const res = await fetch(`https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=XAU-USDT&interval=${tf}&limit=2`);
-                        const json = await res.json();
-                        const list = json.data;
-                        list.sort((a, b) => Number(a.time) - Number(b.time));
-                        const d = list[list.length - 1];
+                        const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
+                        const tf = tfMap[step] || '1m';
+                        const res = await fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
+                        const data = await res.json();
+                        data.sort((a, b) => parseInt(a.t) - parseInt(b.t));
+                        const d = data[data.length - 1];
                         latest = {
-                            timestamp: Math.floor(Number(d.time) / 1000),
-                            open: parseFloat(d.open),
-                            high: parseFloat(d.high),
-                            low: parseFloat(d.low),
-                            close: parseFloat(d.close)
+                            timestamp: parseInt(d.t),
+                            open: parseFloat(d.o),
+                            high: parseFloat(d.h),
+                            low: parseFloat(d.l),
+                            close: parseFloat(d.c)
                         };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
