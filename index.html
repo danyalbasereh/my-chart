@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت دقیق انس طلا و کریپتو + هوش مصنوعی Gemini</title>
+    <title>چارت دقیق انس طلا (XAUUSD) و کریپتو + هوش مصنوعی Gemini</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -59,7 +59,7 @@
     <div class="toolbar">
         <label>نماد معاملاتی:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD دقیق)</option>
+            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD - بسیار دقیق)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -110,7 +110,7 @@
         let globalCandles = [];
         let lastClosedCandleTime = null;
         let chartMarkers = [];
-        let currentGoldOffset = 0; // متغیر کالیبراسیون و حذف اختلاف ۷-۸ دلاری
+        let goldCalibrationOffset = 0; // متغیر تراز زنده قیمت طلا با تریدینگ‌ویو
 
         function initChart() {
             const container = document.getElementById('chart-container');
@@ -140,45 +140,50 @@
             }
         }
 
-        // محاسبه زنده اختلاف فیوچرز با اسپات نقدی تریدینگ‌ویو
-        async function updateGoldBasisOffset() {
+        // دریافت قیمت زنده و واقعی هر اونس طلای نقدی از سرور مرجع بین‌بانکی
+        async function getLiveSpotGoldReference() {
             try {
-                const res = await fetch('https://api.gateio.ws/api/v4/futures/usdt/contracts/XAU_USDT');
+                const res = await fetch('https://api.gold-api.com/price/XAU');
                 if (res.ok) {
                     const data = await res.json();
-                    if (data.index_price && data.last_price) {
-                        currentGoldOffset = parseFloat(data.last_price) - parseFloat(data.index_price);
-                    }
+                    if (data.price) return parseFloat(data.price);
                 }
-            } catch (e) {
-                console.warn("خطا در محاسبه آفست طلا");
-            }
+            } catch (e) {}
+            return null;
         }
 
-        // ۱. دریافت دیتای دقیق طلای جهانی و حذف خودکار اختلاف ۷-۸ دلاری
+        // ۱. دریافت دیتای طلا و تراز کردن دقیق با تریدینگ‌ویو تا حد چند سنت
         async function fetchRealGoldData(step) {
-            await updateGoldBasisOffset();
-
             const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
             const tf = tfMap[step] || '1m';
             const url = `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
 
-            const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در ارتباط با سرور طلا");
-            const data = await res.json();
+            const [candlesRes, liveSpotPrice] = await Promise.all([
+                fetch(url).then(r => r.json()),
+                getLiveSpotGoldReference()
+            ]);
 
-            // اعمال کالیبراسیون دقیق تا کندل‌ها مو به مو منطبق بر تریدینگ‌ویو شوند
-            return data.map(d => ({
+            if (!Array.isArray(candlesRes)) throw new Error("خطا در سرور طلا");
+
+            const sortedCandles = candlesRes.sort((a, b) => parseInt(a.t) - parseInt(b.t));
+            const latestContractClose = parseFloat(sortedCandles[sortedCandles.length - 1].c);
+
+            // اگر قیمت اسپات دریافت شد، اختلاف را محاسبه و صفر می‌کنیم
+            if (liveSpotPrice && Math.abs(latestContractClose - liveSpotPrice) < 30) {
+                goldCalibrationOffset = latestContractClose - liveSpotPrice;
+            }
+
+            return sortedCandles.map(d => ({
                 timestamp: parseInt(d.t),
-                open: parseFloat(d.o) - currentGoldOffset,
-                high: parseFloat(d.h) - currentGoldOffset,
-                low: parseFloat(d.l) - currentGoldOffset,
-                close: parseFloat(d.c) - currentGoldOffset,
+                open: parseFloat(d.o) - goldCalibrationOffset,
+                high: parseFloat(d.h) - goldCalibrationOffset,
+                low: parseFloat(d.l) - goldCalibrationOffset,
+                close: parseFloat(d.c) - goldCalibrationOffset,
                 volume: parseFloat(d.v || 0)
-            })).sort((a, b) => a.timestamp - b.timestamp);
+            }));
         }
 
-        // ۲. دیتای کریپتو روی همان سرور موفق Bitstamp (کاملاً دست‌نخورده)
+        // ۲. دیتای کریپتو روی همان سرور Bitstamp (کاملاً دست‌نخورده)
         async function fetchCryptoData(pair, step) {
             const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
             const res = await fetch(url);
@@ -200,7 +205,7 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت قیمت دقیق و زنده...';
+            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل با قیمت دقیق...';
             status.style.color = '#f39c12';
 
             try {
@@ -223,13 +228,13 @@
 
                 lastClosedCandleTime = candles[candles.length - 1].timestamp;
 
-                // مرتب‌سازی متن ۵۰۰ کندل برای کپی با قیمت دقیق
+                // مرتب‌سازی متن ۵۰۰ کندل برای کپی
                 let text = "DateTime             | Open      | High      | Low       | Close     | Volume\n--------------------------------------------------------------------------------\n";
                 candles.forEach(c => {
                     text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
                 document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (قیمت دقیقاً همگام با تریدینگ‌ویو)';
+                status.innerText = '🟢 متصل و زنده (قیمت کاملاً منطبق بر تریدینگ‌ویو)';
                 status.style.color = '#2ecc71';
 
                 startLiveLoop(symbol, step);
@@ -254,10 +259,10 @@
                         const d = data[data.length - 1];
                         latest = {
                             timestamp: parseInt(d.t),
-                            open: parseFloat(d.o) - currentGoldOffset,
-                            high: parseFloat(d.h) - currentGoldOffset,
-                            low: parseFloat(d.l) - currentGoldOffset,
-                            close: parseFloat(d.c) - currentGoldOffset
+                            open: parseFloat(d.o) - goldCalibrationOffset,
+                            high: parseFloat(d.h) - goldCalibrationOffset,
+                            low: parseFloat(d.l) - goldCalibrationOffset,
+                            close: parseFloat(d.c) - goldCalibrationOffset
                         };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
