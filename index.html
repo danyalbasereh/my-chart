@@ -287,39 +287,68 @@ function startLiveLoop(symbol,step){
   },2000);
 }
 
-// تابع هوشمند ارتباط با مدل‌های جدید Gemini با پشتیبانی از Fallback خودکار
+// تابع هوشمند با کشف خودکار مدل‌های فعال اکانت شما (Auto Model Discovery)
 async function callGeminiApi(apiKey, textPrompt) {
-  const models = [
-    'gemini-2.0-flash',
-    'gemini-1.5-flash-latest',
-    'gemini-1.5-flash',
-    'gemini-1.5-pro-latest',
-    'gemini-pro'
+  let targetModelName = null;
+
+  // مرحله ۱: پرسیدن از گوگل که چه مدلی روی این کلید باز است
+  try {
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    if (listRes.ok) {
+      const listData = await listRes.json();
+      if (listData.models && listData.models.length > 0) {
+        const available = listData.models.filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes("generateContent"));
+        // ترجیح دادن به مدل‌های سری flash یا pro
+        const preferred = available.find(m => m.name.includes("flash")) || available.find(m => m.name.includes("pro")) || available[0];
+        if (preferred) {
+          targetModelName = preferred.name; // مانند "models/gemini-1.5-flash-8b" یا "models/gemini-2.0-flash"
+        }
+      }
+    }
+  } catch(e) {}
+
+  // مرحله ۲: فراخوانی مدل کشف‌شده
+  if (targetModelName) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/${targetModelName}:generateContent?key=${apiKey}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: textPrompt }] }] })
+    });
+    const data = await res.json();
+    if (res.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
+      return data.candidates[0].content.parts[0].text;
+    }
+    if (data.error) throw new Error(data.error.message);
+  }
+
+  // مرحله ۳ (پشتیبان در صورت عدم دریافت لیست):
+  const fallbackUrls = [
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-8b:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${apiKey}`
   ];
 
-  let lastError = null;
-
-  for (let model of models) {
+  let lastErr = "";
+  for (let url of fallbackUrls) {
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const response = await fetch(endpoint, {
+      const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: textPrompt }] }] })
       });
-
-      const data = await response.json();
-      if (response.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
+      const data = await res.json();
+      if (res.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
         return data.candidates[0].content.parts[0].text;
       }
-      if (data.error) {
-        lastError = data.error.message;
-      }
-    } catch (e) {
-      lastError = e.message;
+      if (data.error) lastErr = data.error.message;
+    } catch(err) {
+      lastErr = err.message;
     }
   }
-  throw new Error(lastError || "پاسخی از مدل‌های Gemini دریافت نشد.");
+
+  throw new Error(lastErr || "ارتباط برقرار نشد. لطفاً کلید API را بررسی کنید.");
 }
 
 async function analyzeWithAI(isManual=false){
