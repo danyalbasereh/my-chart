@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>چارت دقیق انس طلا و کریپتو + هوش مصنوعی Gemini</title>
+    <title>چارت زنده طلا و کریپتو + هوش مصنوعی Gemini</title>
     <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         * { box-sizing: border-box; }
@@ -59,7 +59,7 @@
     <div class="toolbar">
         <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="SPOT_GOLD">🥇 انس جهانی طلا واقعی (Spot XAU / USD)</option>
+            <option value="GOLD">🥇 طلای جهانی (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -139,30 +139,27 @@
             }
         }
 
-        // ۱. دریافت دیتای شاخص اسپات طلای جهانی (Index Price) - دقیقاً مطابق با هر اونس طلای تریدینگ‌ویو
-        async function fetchSpotGoldData(step) {
+        // ۱. دریافت مطمئن دیتای طلا
+        async function fetchGoldData(step) {
             const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
             const tf = tfMap[step] || '1m';
-            
-            // استفاده از شاخص اسپات نقدی (index_candlesticks) به جای قرارداد فیوچرز
-            const url = `https://api.gateio.ws/api/v4/futures/usdt/index_candlesticks?contract=XAU_USDT&interval=${tf}&limit=500`;
+            const url = `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=PAXG_USDT&interval=${tf}&limit=500`;
 
             const res = await fetch(url);
-            if (!res.ok) throw new Error("خطا در دریافت شاخص طلا");
+            if (!res.ok) throw new Error("خطا در دریافت قیمت طلا");
             const data = await res.json();
 
-            // ساختار: { t: زمان, o: باز, h: بالا, l: پایین, c: بسته }
             return data.map(d => ({
-                timestamp: parseInt(d.t),
-                open: parseFloat(d.o),
-                high: parseFloat(d.h),
-                low: parseFloat(d.l),
-                close: parseFloat(d.c),
-                volume: 0
+                timestamp: parseInt(d[0]),
+                open: parseFloat(d[5]),
+                high: parseFloat(d[3]),
+                low: parseFloat(d[4]),
+                close: parseFloat(d[2]),
+                volume: parseFloat(d[1])
             })).sort((a, b) => a.timestamp - b.timestamp);
         }
 
-        // ۲. دیتای کریپتو (بیت‌کوین، اتریوم، یورو) روی همان سرور موفق Bitstamp (کاملاً دست‌نخورده)
+        // ۲. دریافت دیتای کریپتو (بیت‌کوین، اتریوم، یورو) روی همان سرور Bitstamp
         async function fetchCryptoData(pair, step) {
             const url = `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${step}&limit=500`;
             const res = await fetch(url);
@@ -184,13 +181,13 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت قیمت دقیق...';
+            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
             status.style.color = '#f39c12';
 
             try {
                 let candles = [];
-                if (symbol === 'SPOT_GOLD') {
-                    candles = await fetchSpotGoldData(step);
+                if (symbol === 'GOLD') {
+                    candles = await fetchGoldData(step);
                 } else {
                     candles = await fetchCryptoData(symbol, step);
                 }
@@ -213,7 +210,7 @@
                     text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
                 document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (قیمت دقیق اسپات طلا)';
+                status.innerText = '🟢 متصل و زنده (بدون تاخیر)';
                 status.style.color = '#2ecc71';
 
                 startLiveLoop(symbol, step);
@@ -229,19 +226,19 @@
             liveTimer = setInterval(async () => {
                 try {
                     let latest = null;
-                    if (symbol === 'SPOT_GOLD') {
+                    if (symbol === 'GOLD') {
                         const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
                         const tf = tfMap[step] || '1m';
-                        const res = await fetch(`https://api.gateio.ws/api/v4/futures/usdt/index_candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
+                        const res = await fetch(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=PAXG_USDT&interval=${tf}&limit=2`);
                         const data = await res.json();
-                        data.sort((a, b) => parseInt(a.t) - parseInt(b.t));
+                        data.sort((a, b) => parseInt(a[0]) - parseInt(b[0]));
                         const d = data[data.length - 1];
                         latest = {
-                            timestamp: parseInt(d.t),
-                            open: parseFloat(d.o),
-                            high: parseFloat(d.h),
-                            low: parseFloat(d.l),
-                            close: parseFloat(d.c)
+                            timestamp: parseInt(d[0]),
+                            open: parseFloat(d[5]),
+                            high: parseFloat(d[3]),
+                            low: parseFloat(d[4]),
+                            close: parseFloat(d[2])
                         };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
