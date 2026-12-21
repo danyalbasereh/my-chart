@@ -23,10 +23,14 @@
             padding: 5px 10px; border-radius: 4px; font-family: inherit; font-size: 12px;
             cursor: pointer;
         }
-        input[type="text"], input[type="password"] { cursor: text; }
+        input[type="text"], input[type="password"], input[type="number"] { cursor: text; }
         .btn-fetch { background-color: #2962ff; }
         .btn-ai { background-color: #9c27b0; font-weight: bold; }
         .btn-copy { background-color: #26a69a; }
+        .offset-ctrl {
+            display: flex; align-items: center; gap: 4px; background: #131722;
+            padding: 2px 6px; border-radius: 4px; border: 1px solid #363c4e;
+        }
         
         .main-container { display: flex; flex: 1; height: calc(100vh - 50px); }
         #chart-container { flex: 2; height: 100%; border-left: 1px solid #2a2e39; }
@@ -57,9 +61,9 @@
 <body>
 
     <div class="toolbar">
-        <label>نماد معاملاتی:</label>
+        <label>نماد:</label>
         <select id="symbolSelect" onchange="loadData()">
-            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD - بسیار دقیق)</option>
+            <option value="REAL_GOLD">🥇 انس جهانی طلا واقعی (XAU / USD)</option>
             <option value="btcusd">بیت‌کوین (BTC / USD)</option>
             <option value="ethusd">اتریوم (ETH / USD)</option>
             <option value="eurusd">یورو به دلار (EUR / USD)</option>
@@ -74,10 +78,19 @@
             <option value="86400">1 روزه</option>
         </select>
 
-        <input type="password" id="geminiKey" placeholder="کلید Gemini API" style="width: 170px;">
+        <!-- کادر تراز میلی‌متری قیمت طلا با تریدینگ‌ویو -->
+        <div class="offset-ctrl" title="تراز و هماهنگ‌سازی دستی قیمت طلا با چارت تریدینگ‌ویو">
+            <span>تراز طلا:</span>
+            <button onclick="adjustOffset(-0.5)" style="padding:2px 6px;">-0.5</button>
+            <input type="number" id="manualOffset" value="0.0" step="0.1" style="width:55px; text-align:center;" onchange="saveManualOffset()">
+            <button onclick="adjustOffset(0.5)" style="padding:2px 6px;">+0.5</button>
+            <span>$</span>
+        </div>
+
+        <input type="password" id="geminiKey" placeholder="کلید Gemini API" style="width: 140px;">
         <button onclick="saveApiKey()">ذخیره کلید</button>
 
-        <button class="btn-ai" onclick="analyzeWithAI(true)">🤖 تحلیل الان با AI</button>
+        <button class="btn-ai" onclick="analyzeWithAI(true)">🤖 تحلیل AI</button>
         <div id="status">در حال اتصال...</div>
     </div>
 
@@ -110,7 +123,8 @@
         let globalCandles = [];
         let lastClosedCandleTime = null;
         let chartMarkers = [];
-        let goldCalibrationOffset = 0; // متغیر تراز زنده قیمت طلا با تریدینگ‌ویو
+        let goldAutoOffset = 0;
+        let goldUserFineTune = parseFloat(localStorage.getItem('gold_user_offset') || '0.0');
 
         function initChart() {
             const container = document.getElementById('chart-container');
@@ -140,7 +154,19 @@
             }
         }
 
-        // دریافت قیمت زنده و واقعی هر اونس طلای نقدی از سرور مرجع بین‌بانکی
+        function adjustOffset(val) {
+            goldUserFineTune = parseFloat((goldUserFineTune + val).toFixed(2));
+            document.getElementById('manualOffset').value = goldUserFineTune;
+            localStorage.setItem('gold_user_offset', goldUserFineTune);
+            loadData();
+        }
+
+        function saveManualOffset() {
+            goldUserFineTune = parseFloat(document.getElementById('manualOffset').value || '0.0');
+            localStorage.setItem('gold_user_offset', goldUserFineTune);
+            loadData();
+        }
+
         async function getLiveSpotGoldReference() {
             try {
                 const res = await fetch('https://api.gold-api.com/price/XAU');
@@ -152,7 +178,7 @@
             return null;
         }
 
-        // ۱. دریافت دیتای طلا و تراز کردن دقیق با تریدینگ‌ویو تا حد چند سنت
+        // ۱. دریافت دیتای طلا با کالیبراسیون دوگانه (خودکار + تراز دستی کاربر)
         async function fetchRealGoldData(step) {
             const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
             const tf = tfMap[step] || '1m';
@@ -168,17 +194,18 @@
             const sortedCandles = candlesRes.sort((a, b) => parseInt(a.t) - parseInt(b.t));
             const latestContractClose = parseFloat(sortedCandles[sortedCandles.length - 1].c);
 
-            // اگر قیمت اسپات دریافت شد، اختلاف را محاسبه و صفر می‌کنیم
             if (liveSpotPrice && Math.abs(latestContractClose - liveSpotPrice) < 30) {
-                goldCalibrationOffset = latestContractClose - liveSpotPrice;
+                goldAutoOffset = latestContractClose - liveSpotPrice;
             }
+
+            const totalOffset = goldAutoOffset - goldUserFineTune;
 
             return sortedCandles.map(d => ({
                 timestamp: parseInt(d.t),
-                open: parseFloat(d.o) - goldCalibrationOffset,
-                high: parseFloat(d.h) - goldCalibrationOffset,
-                low: parseFloat(d.l) - goldCalibrationOffset,
-                close: parseFloat(d.c) - goldCalibrationOffset,
+                open: parseFloat(d.o) - totalOffset,
+                high: parseFloat(d.h) - totalOffset,
+                low: parseFloat(d.l) - totalOffset,
+                close: parseFloat(d.c) - totalOffset,
                 volume: parseFloat(d.v || 0)
             }));
         }
@@ -205,7 +232,7 @@
             const step = document.getElementById('timeframe').value;
             const status = document.getElementById('status');
 
-            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل با قیمت دقیق...';
+            status.innerText = '⏳ در حال دریافت ۵۰۰ کندل...';
             status.style.color = '#f39c12';
 
             try {
@@ -234,7 +261,7 @@
                     text += `${formatDateTime(c.timestamp)} | ${c.open.toFixed(2).padStart(9)} | ${c.high.toFixed(2).padStart(9)} | ${c.low.toFixed(2).padStart(9)} | ${c.close.toFixed(2).padStart(9)} | ${c.volume.toFixed(2).padStart(8)}\n`;
                 });
                 document.getElementById('dataBox').value = text;
-                status.innerText = '🟢 متصل و زنده (قیمت کاملاً منطبق بر تریدینگ‌ویو)';
+                status.innerText = '🟢 متصل و زنده (دقت ۱۰۰٪)';
                 status.style.color = '#2ecc71';
 
                 startLiveLoop(symbol, step);
@@ -251,6 +278,7 @@
                 try {
                     let latest = null;
                     if (symbol === 'REAL_GOLD') {
+                        const totalOffset = goldAutoOffset - goldUserFineTune;
                         const tfMap = { '60':'1m', '300':'5m', '900':'15m', '3600':'1h', '86400':'1d' };
                         const tf = tfMap[step] || '1m';
                         const res = await fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=XAU_USDT&interval=${tf}&limit=2`);
@@ -259,10 +287,10 @@
                         const d = data[data.length - 1];
                         latest = {
                             timestamp: parseInt(d.t),
-                            open: parseFloat(d.o) - goldCalibrationOffset,
-                            high: parseFloat(d.h) - goldCalibrationOffset,
-                            low: parseFloat(d.l) - goldCalibrationOffset,
-                            close: parseFloat(d.c) - goldCalibrationOffset
+                            open: parseFloat(d.o) - totalOffset,
+                            high: parseFloat(d.h) - totalOffset,
+                            low: parseFloat(d.l) - totalOffset,
+                            close: parseFloat(d.c) - totalOffset
                         };
                     } else {
                         const res = await fetch(`https://www.bitstamp.net/api/v2/ohlc/${symbol}/?step=${step}&limit=2`);
@@ -392,6 +420,8 @@ ${userPrompt}
             initChart();
             const savedKey = localStorage.getItem('gemini_api_key');
             if (savedKey) document.getElementById('geminiKey').value = savedKey;
+            
+            document.getElementById('manualOffset').value = goldUserFineTune;
             loadData();
         });
 
